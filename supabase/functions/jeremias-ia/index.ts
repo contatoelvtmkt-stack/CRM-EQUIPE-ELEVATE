@@ -160,7 +160,7 @@ async function gemini(system: string, history: Obj[]) {
   const base = {
     systemInstruction: { parts: [{ text: system }] },
     // junta mensagens seguidas do mesmo lado (ex.: pergunta que ficou sem resposta por erro)
-    contents: history.reduce((acc: Obj[], m) => { const last = acc[acc.length - 1]; if (last && last.role === m.role) last.parts[0].text += `\n\n${m.content}`; else acc.push({ role: m.role, parts: [{ text: m.content }] }); return acc; }, [])
+    contents: history.reduce((acc: Obj[], m) => { const last = acc[acc.length - 1]; if (last && last.role === m.role) { last.parts[0].text += `\n\n${m.content}`; if (m.parts?.length) last.parts.push(...m.parts); } else acc.push({ role: m.role, parts: [{ text: m.content }, ...(m.parts || [])] }); return acc; }, [])
   };
   const call = async (model: string, thinking: boolean) => {
     const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 25000);
@@ -204,8 +204,9 @@ Deno.serve(async (req) => {
     const settings = st?.data ?? {};
     if (settings?.features?.ia_jeremias === false) return json({ error: 'O Jeremias IA está desligado nas Configurações.' }, 403);
 
-    const { chat_id, agent: askedAgent, message } = await req.json().catch(() => ({}));
-    const text = String(message ?? '').trim().slice(0, 6000);
+    const { chat_id, agent: askedAgent, message, attachments } = await req.json().catch(() => ({}));
+    const files: Obj[] = (Array.isArray(attachments) ? attachments : []).filter((a: Obj) => a?.url && /^(image|video)\//.test(a.mime || '') && String(a.url).startsWith(`${URL_}/storage/v1/object/public/anexos/ia/`)).slice(0, 4);
+    const text = String(message ?? '').trim().slice(0, 6000) || (files.length ? 'Analise o anexo.' : '');
     if (!text) return json({ error: 'Escreva uma mensagem.' }, 400);
 
     const since = new Date(Date.now() - 86400e3).toISOString();
@@ -222,8 +223,20 @@ Deno.serve(async (req) => {
       chat = await insert('ai_chats', { user_id: me.id, agent, title: text.replace(/\s+/g, ' ').slice(0, 60) });
     }
     const past: Obj[] = await db(`ai_messages?chat_id=eq.${chat.id}&select=role,content&order=created_at.desc&limit=20`);
-    await insert('ai_messages', { chat_id: chat.id, role: 'user', content: text });
-    const history = [...past.reverse(), { role: 'user', content: text }];
+    await insert('ai_messages', { chat_id: chat.id, role: 'user', content: text, attachments: files.map((f) => ({ url: f.url, mime: f.mime, name: String(f.name || '').slice(0, 120) })) });
+    // anexos vão para o Gemini como dados (imagem e vídeo de até ~18 MB no total)
+    const parts: Obj[] = [];
+    let total = 0;
+    for (const f of files) {
+      try {
+        const r = await fetch(f.url); if (!r.ok) continue;
+        const buf = new Uint8Array(await r.arrayBuffer());
+        total += buf.length; if (total > 18 * 1024 * 1024) { parts.push({ text: `(o anexo ${f.name || ''} é grande demais para analisar)` }); continue; }
+        let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+        parts.push({ inline_data: { mime_type: f.mime, data: btoa(bin) } });
+      } catch { /* ignora o anexo que falhou */ }
+    }
+    const history = [...past.reverse().map((m) => ({ ...m, content: m.content })), { role: 'user', content: text, parts }];
     const ctx = await buildContext(me, settings);
     const reply = await gemini(systemPrompt(chat.agent, me, ctx), history);
     await insert('ai_messages', { chat_id: chat.id, role: 'model', content: reply.slice(0, 20000) });

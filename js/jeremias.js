@@ -51,7 +51,9 @@ function chatPane(root, opts) {
     : `<b class="jia-agent-name">${AGENTS[s.agent]}</b>`;
   root.innerHTML = `
     <div class="jia-msgs" aria-live="polite"></div>
+    <div class="chat-prev jia-prev"></div>
     <form class="jia-form">
+      <label class="icon-btn jia-att" title="Anexar imagem ou vídeo" aria-label="Anexar imagem ou vídeo">${I.clip}<input type="file" accept="image/*,video/*" multiple hidden></label>
       <label class="sr" for="${opts.id}-in">Mensagem para o Jeremias</label>
       <textarea class="input" id="${opts.id}-in" rows="1" maxlength="6000" placeholder="Pergunte ou peça um texto…"></textarea>
       <button class="btn btn-red" aria-label="Enviar">${I.send}</button>
@@ -69,7 +71,7 @@ function chatPane(root, opts) {
       </div>`;
     } else {
       box.innerHTML = s.msgs.map((m) => m.role === 'user'
-        ? `<div class="jia-m me"><div class="jia-b">${esc(m.content).replace(/\n/g, '<br>')}</div></div>`
+        ? `<div class="jia-m me"><div class="jia-b">${(m.attachments || []).map((a) => a.mime?.startsWith('video/') ? `<video class="jia-media" src="${esc(a.url)}" controls playsinline preload="metadata"></video>` : `<a href="${esc(a.url)}" target="_blank" rel="noopener"><img class="jia-media" src="${esc(a.url)}" alt="${esc(a.name || 'imagem')}"></a>`).join('')}${esc(m.content).replace(/\n/g, '<br>')}</div></div>`
         : `<div class="jia-m ai"><span class="jia-av">${JEREMIAS_SVG}</span><div class="jia-b">${m.pending ? '<span class="jia-dots"><i></i><i></i><i></i></span>' : md(m.content)}
             ${m.pending || m.error ? '' : `<button type="button" class="jia-copy" data-copy="${esc(m.id || '')}" aria-label="Copiar resposta">${I.clip} Copiar</button>`}</div></div>`).join('');
     }
@@ -80,14 +82,30 @@ function chatPane(root, opts) {
     try { s.msgs = await api.aiMessages(s.chatId); } catch (e) { toast(e.message); s.msgs = []; }
     draw();
   };
+  let files = [];
+  const prev = root.querySelector('.jia-prev');
+  const drawPrev = () => { prev.innerHTML = files.map((f, i) => `<span class="cp">${f.type.startsWith('video/') ? `<video src="${f._u}" muted></video>` : `<img src="${f._u}" alt="">`}<button type="button" data-rm="${i}" aria-label="Remover">${I.x}</button></span>`).join(''); };
+  root.querySelector('.jia-att input').onchange = (e) => {
+    [...e.target.files].forEach((f) => {
+      if (!/^(image|video)\//.test(f.type)) return toast('Envie só imagens ou vídeos.');
+      if (f.size > 18 * 1024 * 1024) return toast(`${f.name}: máximo de 18 MB para o Jeremias analisar.`);
+      if (files.length >= 4) return toast('Até 4 anexos por mensagem.');
+      f._u = URL.createObjectURL(f); files.push(f);
+    });
+    e.target.value = ''; drawPrev(); ta.focus();
+  };
+  prev.onclick = (e) => { const b = e.target.closest('[data-rm]'); if (!b) return; files.splice(Number(b.dataset.rm), 1); drawPrev(); };
   const send = async (text) => {
     text = (text ?? ta.value).trim();
-    if (!text || s.sending) return;
+    if ((!text && !files.length) || s.sending) return;
     s.sending = true; ta.value = '';
-    s.msgs.push({ role: 'user', content: text }, { role: 'model', pending: true, content: '' });
+    const queue = files; files = []; drawPrev();
+    s.msgs.push({ role: 'user', content: text, attachments: queue.map((f) => ({ url: f._u, mime: f.type, name: f.name })) }, { role: 'model', pending: true, content: '' });
     draw();
     try {
-      const r = await api.aiSend({ chat_id: s.chatId, agent: s.agent, message: text });
+      const attachments = [];
+      for (const f of queue) attachments.push(await api.aiUpload(f));
+      const r = await api.aiSend({ chat_id: s.chatId, agent: s.agent, message: text, attachments });
       const first = !s.chatId;
       s.chatId = r.chat_id;
       s.msgs[s.msgs.length - 1] = { id: `r${Date.now()}`, role: 'model', content: r.reply };

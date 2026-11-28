@@ -732,6 +732,7 @@ create table if not exists public.ai_messages (
   created_at timestamptz not null default now()
 );
 create index if not exists ai_messages_chat on public.ai_messages (chat_id, created_at);
+alter table public.ai_messages add column if not exists attachments jsonb not null default '[]'::jsonb;
 
 -- ---------- Comentários da tarefa (equipe e cliente) ----------------------
 create table if not exists public.task_comments (

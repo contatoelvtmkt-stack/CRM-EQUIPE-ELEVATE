@@ -185,6 +185,12 @@ function supabaseApi() {
     async aiChats() { return ok(await sb.from('ai_chats').select('*').order('updated_at', { ascending: false }).limit(60)); },
     async aiMessages(chatId) { return ok(await sb.from('ai_messages').select('*').eq('chat_id', chatId).order('created_at')); },
     async aiDeleteChat(id) { ok(await sb.from('ai_chats').delete().eq('id', id)); },
+    async aiUpload(file) {
+      const f = file.type.startsWith('image/') ? await toJpegIfNeeded(file) : file;
+      const path = `ia/${await getUid()}/${Date.now()}-${safeName(f.name || 'arquivo')}`;
+      ok(await sb.storage.from('anexos').upload(path, f, { contentType: f.type || undefined }));
+      return { url: sb.storage.from('anexos').getPublicUrl(path).data.publicUrl, mime: f.type, name: f.name };
+    },
     async aiSend(body) {
       const { data, error } = await sb.functions.invoke('jeremias-ia', { body });
       if (error) {
@@ -647,11 +653,12 @@ function demoApi() {
     async deleteEvent(id) { events.splice(events.findIndex((k) => k.id === id), 1); },
     async aiChats() { return wait([...aiChats].sort((a, b) => b.updated_at.localeCompare(a.updated_at))); },
     async aiMessages(chatId) { return wait(aiMsgs.filter((m) => m.chat_id === chatId)); },
+    async aiUpload(file) { return wait({ url: URL.createObjectURL(file), mime: file.type, name: file.name }); },
     async aiDeleteChat(id) { aiChats.splice(aiChats.findIndex((c) => c.id === id), 1); },
-    async aiSend({ chat_id, agent, message }) {
+    async aiSend({ chat_id, agent, message, attachments = [] }) {
       let chat = aiChats.find((c) => c.id === chat_id);
       if (!chat) { chat = { id: uid(), user_id: me.id, agent: agent || me.role, title: message.slice(0, 60), created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; aiChats.push(chat); }
-      aiMsgs.push({ id: uid(), chat_id: chat.id, role: 'user', content: message, created_at: new Date().toISOString() });
+      aiMsgs.push({ id: uid(), chat_id: chat.id, role: 'user', content: message, attachments, created_at: new Date().toISOString() });
       await new Promise((r) => setTimeout(r, 700));
       const reply = /legenda/i.test(message)
         ? 'Aqui vai uma sugestão:\n\n**Legenda**\nCafé fresquinho, vista pro mar e nenhuma pressa. ☕🌊\nReserve seu fim de semana pelo link da bio.\n\n#pousada #fimdesemana #viagem\n\nQuer uma versão mais curta para o story?'

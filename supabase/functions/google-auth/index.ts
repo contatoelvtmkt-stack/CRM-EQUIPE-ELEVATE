@@ -18,7 +18,7 @@ const clean = (v?: string) => (v ?? '').trim().replace(/^["']|["']$/g, '');
 const CID = clean(Deno.env.get('GOOGLE_CLIENT_ID'));
 const CSECRET = clean(Deno.env.get('GOOGLE_CLIENT_SECRET'));
 const REDIRECT = `${URL_}/functions/v1/google-auth`;
-const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/drive.file'];
+const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/drive.file'];
 // só volta para endereços do próprio CRM
 const ALLOWED = [/^https:\/\/crm-equipe-elevate\.vercel\.app\//, /^https:\/\/[a-z0-9-]+\.github\.io\//, /^https:\/\/[a-z0-9-]+-[a-z0-9-]+\.vercel\.app\//, /^http:\/\/localhost(:\d+)?\//];
 
@@ -146,24 +146,35 @@ Deno.serve(async (req) => {
       const token = await accessToken();
       const timeMin = new Date(body.from || Date.now() - 31 * 864e5).toISOString();
       const timeMax = new Date(body.to || Date.now() + 62 * 864e5).toISOString();
+      // todas as agendas da conta (principal, secundárias e compartilhadas), menos feriados/aniversários
+      let cals: Obj[] = [{ id: 'primary', summary: 'Principal' }];
+      let hint = '';
+      try {
+        const cl = await g(token, 'https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader&maxResults=50');
+        const list = (cl.items ?? []).filter((c: Obj) => !/#holiday@|#contacts@|addressbook#/.test(c.id) && c.selected !== false);
+        if (list.length) cals = list;
+      } catch { hint = 'Reconecte o Google para o CRM ler também as outras agendas da conta.'; }
       const out: Obj[] = [];
-      let pageToken = '';
-      for (let i = 0; i < 5; i++) {
-        const q = new URLSearchParams({ timeMin, timeMax, singleEvents: 'true', orderBy: 'startTime', maxResults: '250', ...(pageToken ? { pageToken } : {}) });
-        const d = await g(token, `https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`);
-        for (const e of d.items ?? []) {
-          if (e.status === 'cancelled') continue;
-          out.push({
-            id: e.id, title: e.summary || '(sem título)', all_day: !!e.start?.date,
-            starts_at: e.start?.dateTime || `${e.start?.date}T00:00:00-03:00`, ends_at: e.end?.dateTime || `${e.end?.date}T00:00:00-03:00`,
-            location: e.location || '', description: String(e.description || '').slice(0, 2000),
-            meet_url: e.hangoutLink || e.conferenceData?.entryPoints?.find((x: Obj) => x.entryPointType === 'video')?.uri || null,
-            html_link: e.htmlLink, attendees: (e.attendees || []).map((a: Obj) => a.email).filter(Boolean).slice(0, 30)
-          });
+      for (const cal of cals) {
+        let pageToken = '';
+        for (let i = 0; i < 5; i++) {
+          const q = new URLSearchParams({ timeMin, timeMax, singleEvents: 'true', orderBy: 'startTime', maxResults: '250', ...(pageToken ? { pageToken } : {}) });
+          let d: Obj;
+          try { d = await g(token, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal.id)}/events?${q}`); } catch { break; }
+          for (const e of d.items ?? []) {
+            if (e.status === 'cancelled') continue;
+            out.push({
+              id: e.id, title: e.summary || '(sem título)', all_day: !!e.start?.date, calendar: cal.summaryOverride || cal.summary || '',
+              starts_at: e.start?.dateTime || `${e.start?.date}T00:00:00-03:00`, ends_at: e.end?.dateTime || `${e.end?.date}T00:00:00-03:00`,
+              location: e.location || '', description: String(e.description || '').slice(0, 2000),
+              meet_url: e.hangoutLink || e.conferenceData?.entryPoints?.find((x: Obj) => x.entryPointType === 'video')?.uri || null,
+              html_link: e.htmlLink, attendees: (e.attendees || []).map((a: Obj) => a.email).filter(Boolean).slice(0, 30)
+            });
+          }
+          pageToken = d.nextPageToken || ''; if (!pageToken) break;
         }
-        pageToken = d.nextPageToken || ''; if (!pageToken) break;
       }
-      return json({ connected: true, events: out });
+      return json({ connected: true, events: out, calendars: cals.map((c) => c.summaryOverride || c.summary || c.id), hint });
     }
     if (body.action === 'meet') {
       const ev = body.event ?? {};

@@ -45,7 +45,7 @@ export const google = {
     try {
       const r = await api.google({ action: 'list_events', from: fromIso, to: toIso });
       if (!Array.isArray(r?.events)) throw new Error(r?.connected === false ? 'a conta Google da agência não está salva no banco (rode o schema.sql e conecte de novo).' : 'a função google-auth no Supabase está na versão antiga (atualize e clique em Deploy).');
-      const v = r.events; this.info = { ok: true, n: v.length }; this._cache.set(k, { t: Date.now(), v }); return v;
+      const v = r.events; this.info = { ok: true, n: v.length, cals: r.calendars || [], hint: r.hint || '' }; this._cache.set(k, { t: Date.now(), v }); return v;
     } catch (e) { this.info = { ok: false, msg: e.message }; toast(`Google Agenda: ${e.message}`); return []; }
   },
   async driveFolder(clientId) { return api.google({ action: 'drive_folder', client_id: clientId }); },
@@ -54,7 +54,7 @@ export const google = {
     const adm = state.me?.role === 'admin';
     return `<section class="card ag-google rise"><h3>${GLOGO} Google Agenda e Meet da agência</h3>
       ${on ? `<p class="muted">Conectado em <b style="color:var(--white)">${esc(this.status.email || 'conta da agência')}</b>. Ao criar um compromisso, marque "Criar Google Meet": o link é gerado e todos os participantes recebem o convite.</p>
-        ${this.info ? `<p class="g-info ${this.info.ok ? 'ok' : 'err'}">${this.info.ok ? `${this.info.n} compromisso${this.info.n === 1 ? '' : 's'} do Google neste período.` : `Não foi possível ler a agenda: ${esc(this.info.msg)}`}</p>` : ''}
+        ${this.info ? `<p class="g-info ${this.info.ok ? 'ok' : 'err'}">${this.info.ok ? `${this.info.n} compromisso${this.info.n === 1 ? '' : 's'} do Google neste período${this.info.cals?.length ? ` (agendas: ${esc(this.info.cals.join(', '))})` : ''}.${this.info.hint ? `<br><b>${esc(this.info.hint)}</b>` : ''}` : `Não foi possível ler a agenda: ${esc(this.info.msg)}`}</p>` : ''}
         ${adm ? '<button class="btn btn-ghost btn-sm" data-g="off" style="width:100%;margin-top:10px">Desconectar</button>' : ''}`
       : adm ? `<p class="muted">Conecte a conta Google da agência uma vez. Todos da equipe passam a criar reuniões com Meet direto daqui.</p>
         <button class="btn btn-white btn-sm" data-g="on" style="width:100%;margin-top:10px">${GLOGO} Conectar Google da agência</button>`

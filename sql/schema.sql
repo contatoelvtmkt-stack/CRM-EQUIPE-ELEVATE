@@ -465,6 +465,25 @@ end $$;
 
 
 
+-- ---------- Jeremias IA: conversas de cada pessoa com o agente da sua função ----------
+create table if not exists public.ai_chats (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references public.profiles(id) on delete cascade default auth.uid(),
+  agent      text not null check (agent in ('admin','gestora','designer_editor','social_media','trafego')),
+  title      text not null default 'Nova conversa',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists ai_chats_user on public.ai_chats (user_id, updated_at desc);
+create table if not exists public.ai_messages (
+  id         uuid primary key default gen_random_uuid(),
+  chat_id    uuid not null references public.ai_chats(id) on delete cascade,
+  role       text not null check (role in ('user','model')),
+  content    text not null check (length(content) between 1 and 20000),
+  created_at timestamptz not null default now()
+);
+create index if not exists ai_messages_chat on public.ai_messages (chat_id, created_at);
+
 -- ---------- Comentários da tarefa (equipe e cliente) ----------------------
 create table if not exists public.task_comments (
   id          uuid primary key default gen_random_uuid(),
@@ -853,6 +872,8 @@ alter table public.task_attachments enable row level security;
 alter table public.pulses           enable row level security;
 alter table public.messages         enable row level security;
 alter table public.app_settings     enable row level security;
+alter table public.ai_chats         enable row level security;
+alter table public.ai_messages      enable row level security;
 
 drop policy if exists "perfis visiveis" on public.profiles;
 create policy "perfis visiveis" on public.profiles for select to authenticated
@@ -953,6 +974,16 @@ drop policy if exists "ver energia" on public.pulses;
 create policy "ver energia" on public.pulses for select to authenticated
   using (public.is_manager() or user_id = auth.uid());
 
+-- conversas com a IA: cada pessoa só vê e apaga as suas (quem grava as respostas é a função jeremias-ia)
+drop policy if exists "ia: minhas conversas" on public.ai_chats;
+create policy "ia: minhas conversas" on public.ai_chats for select to authenticated using (user_id = auth.uid());
+drop policy if exists "ia: apagar conversa" on public.ai_chats;
+create policy "ia: apagar conversa" on public.ai_chats for delete to authenticated using (user_id = auth.uid());
+drop policy if exists "ia: renomear conversa" on public.ai_chats;
+create policy "ia: renomear conversa" on public.ai_chats for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "ia: minhas mensagens" on public.ai_messages;
+create policy "ia: minhas mensagens" on public.ai_messages for select to authenticated
+  using (exists (select 1 from public.ai_chats c where c.id = chat_id and c.user_id = auth.uid()));
 drop policy if exists "ler configuracoes" on public.app_settings;
 create policy "ler configuracoes" on public.app_settings for select to authenticated using (public.is_member());
 drop policy if exists "ler chat" on public.messages;
@@ -973,6 +1004,8 @@ grant select on public.star_days, public.pipeline to authenticated;
 grant execute on function public.daily_rollover() to authenticated;
 grant execute on function public.set_member(uuid, text, text) to authenticated;
 grant select on public.app_settings to authenticated;
+grant select, update, delete on public.ai_chats to authenticated;
+grant select on public.ai_messages to authenticated;
 grant execute on function public.save_settings(jsonb) to authenticated;
 grant execute on function public.review_task(uuid, text, text, text) to authenticated;
 grant execute on function public.confirm_schedule(uuid, timestamptz, text, text) to authenticated;

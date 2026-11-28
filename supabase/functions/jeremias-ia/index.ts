@@ -1,0 +1,216 @@
+// Supabase Edge Function: jeremias-ia
+// O assistente do CRM (Jeremias IA), com um agente para cada função da empresa, usando o Google Gemini (plano gratuito).
+//   CRM: POST { chat_id?: string, agent?: string, message: string }  → { chat_id, title, reply }
+//
+// Publicar: Supabase → Edge Functions → Deploy a new function → Via Editor → nome "jeremias-ia"
+// Em "Details", desligue "Enforce JWT verification" (a função confere o login sozinha).
+// Secrets: GEMINI_API_KEY (crie grátis em aistudio.google.com → Get API key). Opcional: GEMINI_MODEL.
+
+const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
+const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ||
+  (() => { try { return JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default ?? ''; } catch { return ''; } })();
+const GEMINI = Deno.env.get('GEMINI_API_KEY') ?? '';
+const MODELS = [Deno.env.get('GEMINI_MODEL'), 'gemini-flash-latest', 'gemini-2.5-flash'].filter(Boolean) as string[];
+const DAILY_LIMIT = Number(Deno.env.get('JEREMIAS_LIMITE_DIA') ?? 80); // mensagens por pessoa por dia
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS'
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+type Obj = Record<string, any>;
+
+// ---------- banco ----------
+const dbHeaders = (extra: Record<string, string> = {}) => ({
+  apikey: KEY, ...(KEY.startsWith('eyJ') ? { Authorization: `Bearer ${KEY}` } : {}), 'Content-Type': 'application/json', ...extra
+});
+async function db(path: string, init: RequestInit = {}) {
+  const r = await fetch(`${URL_}/rest/v1/${path}`, { ...init, headers: dbHeaders((init.headers as Record<string, string>) ?? {}) });
+  const t = await r.text();
+  if (!r.ok) throw new Error(`Banco: ${t}`);
+  return t ? JSON.parse(t) : null;
+}
+const insert = (table: string, row: Obj) => db(table, { method: 'POST', body: JSON.stringify(row), headers: { Prefer: 'return=representation' } }).then((r) => r[0]);
+
+async function caller(req: Request): Promise<Obj | null> {
+  const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+  if (!jwt || !jwt.startsWith('eyJ')) return null;
+  const u = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: KEY, Authorization: `Bearer ${jwt}` } });
+  if (!u.ok) return null;
+  const { id } = await u.json();
+  const [p] = await db(`profiles?id=eq.${id}&select=id,name,role,active,removed_at`);
+  return p && p.active !== false && !p.removed_at && p.role !== 'pendente' ? p : null;
+}
+
+// ---------- permissões (as mesmas das Configurações) ----------
+const PERM_DEFAULTS: Record<string, string[]> = { manager: ['admin', 'gestora'], reviewer: ['admin', 'gestora', 'social_media'], ads: ['admin', 'trafego'] };
+const hasPerm = (settings: Obj, key: string, role: string) =>
+  role === 'admin' || (Array.isArray(settings?.perms?.[key]) ? settings.perms[key] : PERM_DEFAULTS[key]).includes(role);
+
+// ---------- agentes ----------
+const AGENTS: Record<string, { name: string; focus: string }> = {
+  admin: { name: 'Agente - Administração', focus: 'visão geral da agência, prioridades, organização do time, processos, atendimento a clientes, decisões de negócio e uso das Configurações do CRM' },
+  gestora: { name: 'Agente - Gestão de projetos', focus: 'planejamento de demandas, prazos, distribuição de tarefas, acompanhamento do Kanban, aprovação com clientes, resumos para reuniões e comunicação com clientes' },
+  designer_editor: { name: 'Agente - Designer / Editor', focus: 'direção de arte, ideias visuais, roteiros e cortes de vídeo, referências, especificações de formatos (feed, carrossel, Reels, story), briefings visuais e organização das entregas' },
+  social_media: { name: 'Agente - Social Media', focus: 'legendas, roteiros de Reels, ideias de pauta, calendário editorial, hashtags, chamadas para ação, análise de métricas do Instagram e Facebook e respostas a clientes' },
+  trafego: { name: 'Agente - Tráfego pago', focus: 'campanhas no Meta Ads, públicos, criativos e textos de anúncio, leitura de métricas (CPM, CTR, custo por resultado, frequência), otimização de verba e saldos das contas de anúncios' }
+};
+const canUseAgent = (role: string, agent: string) => role === 'admin' || role === 'gestora' || role === agent;
+
+const GUIA = `Como o CRM da Elevate funciona (use para ensinar a pessoa a usar a plataforma):
+- Hoje: as demandas do dia da pessoa. No fim do dia, cada demanda é marcada como Finalizada, Incompleta, Não realizada (com o motivo) ou fica Em alteração. O que não foi finalizado volta sozinho no dia seguinte.
+- Painel: metas da empresa e o status do dia do time todo.
+- Kanban (Produção): etapas A fazer → Em alteração → Revisão interna → Revisão do cliente → Agendamento → Concluído. Arraste os cards entre as etapas. Na Revisão interna, "Aprovar e enviar ao cliente" gera um link para o cliente aprovar ou pedir alteração. Em Agendamento, "Confirmar agendamento" e "Publicar agora" publicam no Instagram vinculado.
+- Cada tarefa tem anexos, legenda, data e hora da postagem e comentários (inclusive os pedidos de alteração do cliente).
+- Relatórios: relatório do Instagram, Facebook e tráfego pago de cada cliente por período, com PDF. "Enviar ao cliente" gera um link de 7 dias onde o cliente vê o relatório e avalia com estrelas.
+- Satisfação: média das avaliações dos clientes e cada comentário.
+- Ranking: quem entrega todas as demandas do dia no prazo ganha uma estrela.
+- Chat da equipe: mensagens, fotos e vídeos para o time.
+- Saldos de anúncios: saldo das contas de anúncios de cada cliente e alerta de saldo baixo.
+- Financeiro e Configurações: só o administrador. Nas Configurações o admin muda funções, acessos, menus e liga ou desliga recursos.
+- Menu da conta (foto no canto superior direito): perfil, tema claro ou escuro e sair.
+- Nova tarefa: botão vermelho "+".`;
+
+function systemPrompt(agent: string, me: Obj, ctx: string) {
+  const a = AGENTS[agent];
+  const hoje = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'full', timeStyle: 'short' }).format(new Date());
+  return `Você é o Jeremias, o assistente de IA do CRM da Elevate, uma agência de marketing digital. Neste chat você atua como "${a.name}", especialista em ${a.focus}.
+Você conversa com ${me.name} (${me.role}). Agora é ${hoje} (horário de Brasília).
+
+Como responder:
+- Português do Brasil, tom próximo e direto, como um colega experiente da agência.
+- Respostas curtas e úteis. Use listas quando ajudar. Para textos pedidos (legendas, roteiros, mensagens), entregue o texto pronto para copiar.
+- Ajude com o CRM e também com qualquer outro assunto de trabalho ou geral que a pessoa trouxer.
+- Use os dados do CRM abaixo quando forem relevantes. Ao falar de números, cite o período e o cliente. Não invente dados: se algo não estiver nos dados, diga que não encontrou e sugira onde ver no CRM.
+- Ao explicar métricas, diga o que o número significa, se está bom ou ruim comparado ao período anterior e uma ação prática.
+- Você não executa ações no CRM (não cria nem altera tarefas); explique o passo a passo para a pessoa fazer.
+
+${GUIA}
+
+Dados do CRM visíveis para ${me.name} (atualizados agora):
+${ctx}`;
+}
+
+// ---------- contexto do CRM, só com o que a pessoa pode ver ----------
+const brDate = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d);
+function slim(v: any, depth = 0): any {
+  if (Array.isArray(v)) {
+    if (v.length && typeof v[0] === 'object' && 'reach' in (v[0] ?? {})) v = [...v].sort((a, b) => (b.reach ?? 0) - (a.reach ?? 0)).slice(0, 5);
+    return v.slice(0, 8).map((x: any) => slim(x, depth + 1));
+  }
+  if (v && typeof v === 'object') {
+    const o: Obj = {};
+    for (const [k, x] of Object.entries(v)) {
+      if (['daily', 'thumb', 'permalink', 'picture', 'logo_url', 'id', 'errors', 'generated_at'].includes(k)) continue;
+      o[k] = slim(x, depth + 1);
+    }
+    return o;
+  }
+  if (typeof v === 'string' && v.length > 280) return v.slice(0, 280) + '…';
+  return v;
+}
+
+async function buildContext(me: Obj, settings: Obj) {
+  const today = brDate();
+  const out: string[] = [];
+  const safe = async <T>(p: Promise<T>, f: T) => { try { return await p; } catch { return f; } };
+  const [clients, people] = await Promise.all([
+    safe(db('clients?select=id,name,notes,instagram,ig_username,ad_account_name&removed_at=is.null&active=eq.true&order=name'), []),
+    safe(db('profiles?select=id,name,role&active=eq.true&removed_at=is.null&role=neq.pendente'), [])
+  ]);
+  const cname = (id: string) => clients.find((c: Obj) => c.id === id)?.name || 'sem cliente';
+  const pname = (id: string) => people.find((p: Obj) => p.id === id)?.name || '—';
+  out.push(`Equipe: ${people.map((p: Obj) => `${p.name} (${p.role})`).join('; ')}`);
+  out.push(`Clientes: ${clients.map((c: Obj) => `${c.name}${c.ig_username || c.instagram ? ` (@${c.ig_username || c.instagram})` : ''}${c.notes ? ` — observações: ${String(c.notes).slice(0, 200)}` : ''}`).join(' | ') || 'nenhum'}`);
+
+  const mine = await safe(db(`tasks?select=title,client_id,stage,status,priority,task_date,due_date,post_format,post_at&assigned_to=eq.${me.id}&task_date=gte.${today}&order=task_date,priority&limit=40`), []);
+  out.push(`Demandas de ${me.name} a partir de hoje (${today}): ${mine.length ? mine.map((t: Obj) => `[${t.task_date}] ${t.title} · ${cname(t.client_id)} · etapa ${t.stage} · status ${t.status} · prioridade ${t.priority} · prazo ${t.due_date}${t.post_at ? ` · postagem ${t.post_at}` : ''}`).join('\n') : 'nenhuma'}`);
+
+  if (hasPerm(settings, 'manager', me.role) || hasPerm(settings, 'reviewer', me.role)) {
+    const team = await safe(db(`tasks?select=title,client_id,stage,status,assigned_to,due_date&task_date=eq.${today}&order=due_date&limit=80`), []);
+    out.push(`Demandas do time hoje: ${team.length ? team.map((t: Obj) => `${t.title} · ${cname(t.client_id)} · ${pname(t.assigned_to)} · ${t.stage}/${t.status} · prazo ${t.due_date}`).join('\n') : 'nenhuma'}`);
+  }
+  if (hasPerm(settings, 'reviewer', me.role)) {
+    const reps = await safe(db('reports?select=client_id,kind,period_start,period_end,data&order=period_start.desc&limit=30'), []);
+    const last = new Map<string, Obj>();
+    for (const r of reps) if (!last.has(r.client_id)) last.set(r.client_id, r);
+    out.push(`Último relatório de cada cliente (métricas resumidas; "prevTotals" é o período anterior):\n${[...last.values()].map((r) => `${cname(r.client_id)} (${r.period_start} a ${r.period_end}): ${JSON.stringify(slim(r.data))}`).join('\n').slice(0, 14000) || 'nenhum relatório gerado ainda'}`);
+    const fb = await safe(db('report_feedback?select=client_id,stars,comment,updated_at&order=updated_at.desc&limit=10'), []);
+    if (fb.length) out.push(`Avaliações recentes dos clientes: ${fb.map((f: Obj) => `${cname(f.client_id)}: ${f.stars}★ "${String(f.comment || '').slice(0, 160)}"`).join(' | ')}`);
+  }
+  if (hasPerm(settings, 'ads', me.role)) {
+    const bal = await safe(db('ad_balances?select=client_id,kind,available,low,checked_at'), []);
+    if (bal.length) out.push(`Saldos das contas de anúncios: ${bal.map((b: Obj) => `${cname(b.client_id)}: ${b.available == null ? 'saldo não lido' : `R$ ${b.available}`}${b.low ? ' (SALDO BAIXO)' : ''}`).join(' | ')}`);
+  }
+  return out.join('\n\n');
+}
+
+// ---------- Gemini ----------
+async function gemini(system: string, history: Obj[]) {
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: system }] },
+    contents: history.map((m) => ({ role: m.role, parts: [{ text: m.content }] })),
+    generationConfig: { temperature: 0.7, maxOutputTokens: 2048 }
+  });
+  let lastErr = '';
+  for (const model of MODELS) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI }, body
+    });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) {
+      const text = (d.candidates?.[0]?.content?.parts ?? []).map((p: Obj) => p.text ?? '').join('').trim();
+      if (text) return text;
+      lastErr = d.candidates?.[0]?.finishReason === 'SAFETY' ? 'A resposta foi bloqueada pelo filtro de segurança do Gemini. Tente reformular.' : 'O Gemini não devolveu resposta.';
+      break;
+    }
+    lastErr = d.error?.message || `Erro ${r.status} no Gemini`;
+    if (r.status === 429) { lastErr = 'O limite gratuito do Gemini foi atingido por agora. Tente de novo em alguns minutos.'; break; }
+    if (r.status === 400 && /API key/i.test(lastErr)) { lastErr = 'A chave do Gemini (GEMINI_API_KEY) é inválida. Gere outra em aistudio.google.com.'; break; }
+    if (r.status !== 404) break; // 404 = modelo não existe: tenta o próximo
+  }
+  throw new Error(lastErr);
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  try {
+    if (!GEMINI) return json({ error: 'A chave do Gemini ainda não foi salva. No Supabase: Edge Functions → Secrets → GEMINI_API_KEY.' }, 500);
+    const me = await caller(req);
+    if (!me) return json({ error: 'Entre no CRM para usar o Jeremias IA.' }, 401);
+    const [st] = await db('app_settings?select=data&id=eq.1').catch(() => [{}]);
+    const settings = st?.data ?? {};
+    if (settings?.features?.ia_jeremias === false) return json({ error: 'O Jeremias IA está desligado nas Configurações.' }, 403);
+
+    const { chat_id, agent: askedAgent, message } = await req.json().catch(() => ({}));
+    const text = String(message ?? '').trim().slice(0, 6000);
+    if (!text) return json({ error: 'Escreva uma mensagem.' }, 400);
+
+    const since = new Date(Date.now() - 86400e3).toISOString();
+    const used = await db(`ai_messages?select=id,ai_chats!inner(user_id)&ai_chats.user_id=eq.${me.id}&role=eq.user&created_at=gte.${since}`).catch(() => []);
+    if (used.length >= DAILY_LIMIT) return json({ error: `Você chegou ao limite de ${DAILY_LIMIT} mensagens nas últimas 24 horas. Isso mantém o Jeremias no plano gratuito.` }, 429);
+
+    let chat: Obj;
+    if (chat_id) {
+      [chat] = await db(`ai_chats?id=eq.${encodeURIComponent(chat_id)}&user_id=eq.${me.id}&select=*`);
+      if (!chat) return json({ error: 'Conversa não encontrada.' }, 404);
+    } else {
+      const agent = AGENTS[askedAgent] ? askedAgent : (AGENTS[me.role] ? me.role : 'admin');
+      if (!canUseAgent(me.role, agent)) return json({ error: 'Esse agente é de outra função.' }, 403);
+      chat = await insert('ai_chats', { user_id: me.id, agent, title: text.replace(/\s+/g, ' ').slice(0, 60) });
+    }
+    const past: Obj[] = await db(`ai_messages?chat_id=eq.${chat.id}&select=role,content&order=created_at.desc&limit=20`);
+    await insert('ai_messages', { chat_id: chat.id, role: 'user', content: text });
+    const history = [...past.reverse(), { role: 'user', content: text }];
+    const ctx = await buildContext(me, settings);
+    const reply = await gemini(systemPrompt(chat.agent, me, ctx), history);
+    await insert('ai_messages', { chat_id: chat.id, role: 'model', content: reply.slice(0, 20000) });
+    await db(`ai_chats?id=eq.${chat.id}`, { method: 'PATCH', body: JSON.stringify({ updated_at: new Date().toISOString() }) });
+    return json({ chat_id: chat.id, title: chat.title, agent: chat.agent, reply });
+  } catch (e) {
+    return json({ error: (e as Error).message }, 500);
+  }
+});

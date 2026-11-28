@@ -3,6 +3,7 @@ import { JEREMIAS_SVG, TURTLE_SVG } from './avatars.js';
 import { JEREMIAS_EVERY_MIN } from './config.js';
 import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, ROLES, sheetOpen, theme, feature, menuHidden } from './ui.js';
 import { viewConfig } from './settings.js';
+import { mountJeremias, viewIA } from './jeremias.js';
 import { newTaskSheet } from './tasks.js';
 import { viewHoje, viewPainel, viewFluxo, viewRanking, viewChat, viewEnergia, viewEquipe, viewPerfil, viewMais, viewRelatorios, viewSatisfacao } from './views.js';
 import { viewSaldos, viewFinanceiro, loadLowBalances, lowBalancePopup, isAdsTeam } from './admin.js';
@@ -69,6 +70,7 @@ async function enter() {
 // ---------------------------------------------------------------------
 function renderLogin(err = '') {
   $('#app').className = 'app';
+  document.querySelectorAll('.jia-fab, .jia-pop, .acct-menu').forEach((e) => e.remove());
   $('#app').innerHTML = `
     <div class="login"><div class="login-box">
       <img class="logo" src="assets/img/logo.svg" alt="Elevate">
@@ -118,7 +120,7 @@ function renderWaiting() {
 function menuGroups() {
   const me = state.me, rev = isReviewer(), mgr = isManager(), adm = me.role === 'admin';
   const g = [
-    ['', [['hoje', 'Hoje', I.home], ['painel', 'Painel', I.chart]]],
+    ['', [['hoje', 'Hoje', I.home], ['painel', 'Painel', I.chart], feature('ia_jeremias') && ['ia', 'Jeremias IA', I.spark]]],
     ['Produção', [rev && ['fluxo', 'Kanban', I.flow], rev && ['relatorios', 'Relatórios', I.report], rev && ['satisfacao', 'Satisfação', I.star]]],
     ['Equipe', [feature('ranking') && ['ranking', 'Ranking', I.trophy], ['chat', 'Chat da equipe', I.chat], mgr && ['energia', 'Energia do time', I.bolt]]],
     ['Gestão', [isAdsTeam() && ['saldos', 'Saldos de anúncios', I.wallet], adm && ['financeiro', 'Financeiro', I.cash], mgr && ['equipe', 'Equipe e clientes', I.team]]]
@@ -240,7 +242,7 @@ async function render() {
   }));
   const views = {
     hoje: viewHoje, painel: viewPainel, fluxo: viewFluxo, ranking: viewRanking, chat: viewChat,
-    energia: viewEnergia, equipe: viewEquipe, perfil: viewPerfil, relatorios: viewRelatorios, satisfacao: viewSatisfacao, config: viewConfig, saldos: viewSaldos, financeiro: () => viewFinanceiro(), mais: () => viewMais(moreGroups)
+    energia: viewEnergia, equipe: viewEquipe, perfil: viewPerfil, relatorios: viewRelatorios, satisfacao: viewSatisfacao, config: viewConfig, ia: viewIA, saldos: viewSaldos, financeiro: () => viewFinanceiro(), mais: () => viewMais(moreGroups)
   };
   if (state.tab !== 'relatorios') state.relClient = null;
   if ((state.tab === 'saldos' && !isAdsTeam()) || (state.tab === 'financeiro' && state.me.role !== 'admin')) state.tab = 'hoje';
@@ -249,6 +251,7 @@ async function render() {
   saveTab();
   currentView = views[state.tab];
   try { await views[state.tab](); } catch (e) { toast(e.message); }
+  mountJeremias();
   addRefreshButton();
   updateBadges();
 }

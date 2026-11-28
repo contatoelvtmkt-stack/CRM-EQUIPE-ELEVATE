@@ -120,6 +120,20 @@ function supabaseApi() {
     },
     async review(id, action, note = '', stage = null) { ok(await sb.rpc('review_task', { p_id: id, p_action: action, p_note: note, p_stage: stage })); },
     async updateProfile(id, patch) { return ok(await sb.from('profiles').update(patch).eq('id', id).select().single()); },
+    async aiChats() { return ok(await sb.from('ai_chats').select('*').order('updated_at', { ascending: false }).limit(60)); },
+    async aiMessages(chatId) { return ok(await sb.from('ai_messages').select('*').eq('chat_id', chatId).order('created_at')); },
+    async aiDeleteChat(id) { ok(await sb.from('ai_chats').delete().eq('id', id)); },
+    async aiSend(body) {
+      const { data, error } = await sb.functions.invoke('jeremias-ia', { body });
+      if (error) {
+        let msg = error.message;
+        try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch { /* resposta sem JSON */ }
+        if (/Failed to send|NetworkError|FunctionsFetchError|not found/i.test(msg)) msg = 'A função "jeremias-ia" ainda não foi publicada no Supabase.';
+        throw new Error(msg);
+      }
+      if (data?.error) throw new Error(data.error);
+      return data;
+    },
     async settings() { const r = await sb.from('app_settings').select('data').eq('id', 1).maybeSingle(); return r.error ? {} : (r.data?.data || {}); },
     async saveSettings(data) { return ok(await sb.rpc('save_settings', { p_data: data })); },
     async uploadCompanyLogo(file) {
@@ -333,6 +347,7 @@ function demoApi() {
     { id: uid(), user_id: 'u3', answer: 'devagar', created_at: iso(3600e3) },
     ...[1, 2, 3, 4, 5, 6].flatMap((d) => ['u3', 'u4', 'u5', 'u6'].map((u, i) => ({ id: uid(), user_id: u, answer: (d + i) % 3 ? 'ok' : 'devagar', created_at: iso(d * 86400e3 + i * 3600e3) })))
   ];
+  const aiChats = [], aiMsgs = [];
   const messages = [
     { id: uid(), user_id: 'u2', body: 'Bom dia, time! Hoje tem entrega da Clínica Sorriso até as 17h.', created_at: iso(3 * 3600e3) },
     { id: uid(), user_id: 'u3', body: 'Feed já está na revisão interna 🙌', created_at: iso(2.5 * 3600e3) },
@@ -493,6 +508,21 @@ function demoApi() {
       autoSchedule(x);
     },
     async updateProfile(id, patch) { const p = people.find((k) => k.id === id); Object.assign(p, patch); return wait(p); },
+    async aiChats() { return wait([...aiChats].sort((a, b) => b.updated_at.localeCompare(a.updated_at))); },
+    async aiMessages(chatId) { return wait(aiMsgs.filter((m) => m.chat_id === chatId)); },
+    async aiDeleteChat(id) { aiChats.splice(aiChats.findIndex((c) => c.id === id), 1); },
+    async aiSend({ chat_id, agent, message }) {
+      let chat = aiChats.find((c) => c.id === chat_id);
+      if (!chat) { chat = { id: uid(), user_id: me.id, agent: agent || me.role, title: message.slice(0, 60), created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; aiChats.push(chat); }
+      aiMsgs.push({ id: uid(), chat_id: chat.id, role: 'user', content: message, created_at: new Date().toISOString() });
+      await new Promise((r) => setTimeout(r, 700));
+      const reply = /legenda/i.test(message)
+        ? 'Aqui vai uma sugestão:\n\n**Legenda**\nCafé fresquinho, vista pro mar e nenhuma pressa. ☕🌊\nReserve seu fim de semana pelo link da bio.\n\n#pousada #fimdesemana #viagem\n\nQuer uma versão mais curta para o story?'
+        : '(Modo demonstração) No CRM de verdade eu respondo com o Gemini, usando suas demandas, clientes e relatórios.\n\n**Resumo do seu dia**\n- 3 demandas para hoje, 1 com prioridade **Urgente**\n- 1 peça aguardando revisão interna\n\nPosso escrever uma legenda, explicar uma métrica ou montar uma pauta.';
+      aiMsgs.push({ id: uid(), chat_id: chat.id, role: 'model', content: reply, created_at: new Date().toISOString() });
+      chat.updated_at = new Date().toISOString();
+      return { chat_id: chat.id, title: chat.title, agent: chat.agent, reply };
+    },
     async settings() { let v = '{}'; try { v = sessionStorage.getItem('demo-settings') || '{}'; } catch { /* */ } return wait(JSON.parse(v)); },
     async saveSettings(data) { if (me.role !== 'admin') throw new Error('Só o administrador altera as configurações'); store('demo-settings', JSON.stringify(data)); return wait(data); },
     async uploadCompanyLogo(file) { return URL.createObjectURL(file); },

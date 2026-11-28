@@ -951,3 +951,71 @@ input[type=date]::-webkit-date-and-time-value, input[type=datetime-local]::-webk
 .chat-form.no-att { grid-template-columns: minmax(0, 1fr) 52px; }
 .ck span, .sw i { pointer-events: none; }
 .cfg-matrix.rise, .cfg-matrix { animation: none; }
+
+/* ---------- Jeremias IA ---------- */
+.jia-face { display: block; width: 44px; height: 44px; flex: none; overflow: hidden; background: var(--red); }
+.jia-face.sm { width: 34px; height: 34px; }
+.jia-fab { position: fixed; right: 16px; bottom: calc(var(--nav-h) + var(--safe-b) + 14px); z-index: 35; display: flex; align-items: center; gap: 0; padding: 4px; background: var(--s1); border: 1px solid var(--red); box-shadow: 0 10px 30px rgba(0,0,0,.35), 0 0 24px var(--red-glow); transition: transform .2s var(--ease), box-shadow .2s; }
+.jia-fab:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(0,0,0,.4), 0 0 34px var(--red-glow); }
+.jia-fab .jia-face { animation: wobble 3.2s ease-in-out infinite; }
+.jia-fab-t { display: none; align-items: center; gap: 6px; padding: 0 12px 0 10px; font-size: 14px; }
+.jia-fab-t svg { width: 16px; height: 16px; color: var(--red-hi); }
+.jia-fab-t b { font-weight: 500; }
+.jia-fab.on { border-color: var(--white); }
+.jia-fab[hidden] { display: none; }
+@media (min-width: 1000px) { .jia-fab { right: 24px; bottom: 24px; } .jia-fab-t { display: inline-flex; } }
+.jia-pop { position: fixed; z-index: 60; right: 12px; left: 12px; bottom: calc(var(--nav-h) + var(--safe-b) + 74px); top: 70px; display: flex; flex-direction: column; padding: 0; background: var(--s1); border: 1px solid var(--line-hi); box-shadow: 0 24px 70px rgba(0,0,0,.5), 0 0 40px rgba(204,0,0,.15); animation: rise .2s var(--ease); }
+@media (min-width: 640px) { .jia-pop { left: auto; width: 400px; top: auto; height: min(620px, calc(100dvh - 140px)); } }
+@media (min-width: 1000px) { .jia-pop { right: 24px; bottom: 90px; } }
+.jia-head, .ia-chat-h { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 12px; border-bottom: 1px solid var(--line); }
+.jia-head .icon-btn { width: 38px; height: 38px; flex: none; }
+.jia-title { flex: 1; min-width: 0; line-height: 1.2; }
+.jia-title small { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.jia-title .jia-agent { height: 32px; padding: 0 8px; font-size: 13px; margin-top: 2px; }
+.jia-agent-name { font-weight: 500; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.jia-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.jia-msgs { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.jia-hello { margin: auto 0; display: grid; justify-items: center; text-align: center; gap: 8px; padding: 10px 4px; }
+.jia-hello .jia-face { width: 64px; height: 64px; box-shadow: 0 0 0 1px var(--red), 0 12px 30px var(--red-glow); }
+.jia-hello b { font-size: 17px; font-weight: 500; }
+.jia-hello small { color: var(--muted); font-size: 13px; line-height: 1.45; max-width: 300px; }
+.jia-sug { display: grid; gap: 6px; width: 100%; margin-top: 8px; }
+.jia-sug button { text-align: left; padding: 10px 12px; font-size: 13px; background: var(--s2); border: 1px solid var(--line); transition: border-color .2s; }
+.jia-sug button:hover { border-color: var(--red); }
+.jia-m { display: flex; gap: 8px; max-width: 92%; min-width: 0; }
+.jia-m.me { align-self: flex-end; }
+.jia-m .jia-av { width: 26px; height: 26px; flex: none; overflow: hidden; background: var(--red); }
+.jia-b { padding: 10px 12px; font-size: 14px; line-height: 1.5; background: var(--s2); border: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
+.jia-m.me .jia-b { background: linear-gradient(160deg, #d10f0f, #a30000); color: #fff; border-color: transparent; }
+.jia-b p + p, .jia-b p + ul, .jia-b p + ol, .jia-b ul + p, .jia-b ol + p { margin-top: 8px; }
+.jia-b ul, .jia-b ol { padding-left: 18px; display: grid; gap: 3px; }
+.jia-b .h { font-weight: 500; }
+.jia-b code { font-family: ui-monospace, monospace; font-size: 12px; background: var(--s3); padding: 1px 4px; }
+.jia-copy { margin-top: 8px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.jia-copy svg { width: 13px; height: 13px; }
+.jia-copy:hover { color: var(--white); }
+.jia-dots { display: inline-flex; gap: 4px; padding: 4px 0; }
+.jia-dots i { width: 6px; height: 6px; background: var(--muted); animation: jdot 1s infinite; }
+.jia-dots i:nth-child(2) { animation-delay: .15s; } .jia-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes jdot { 50% { opacity: .2; transform: translateY(-3px); } }
+.jia-form { display: grid; grid-template-columns: minmax(0, 1fr) 48px; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
+.jia-form .input { min-height: 48px; height: 48px; resize: none; padding-top: 13px; }
+.jia-form .btn { width: 48px; height: 48px; padding: 0; }
+.ia-page { display: grid; gap: 12px; }
+.ia-list { padding: 10px; display: grid; gap: 8px; align-content: start; }
+.ia-chats { display: grid; gap: 4px; max-height: 220px; overflow-y: auto; }
+.ia-item { display: flex; align-items: center; gap: 4px; border: 1px solid transparent; }
+.ia-item.on { border-color: var(--red); background: var(--s2); }
+.ia-open { flex: 1; min-width: 0; text-align: left; padding: 8px 10px; }
+.ia-open b { display: block; font-weight: 500; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ia-open small { font-size: 12px; color: var(--muted); }
+.ia-item .icon-btn { width: 34px; height: 34px; flex: none; opacity: .6; }
+.ia-item .icon-btn:hover { opacity: 1; }
+.ia-chat { padding: 0; display: flex; flex-direction: column; height: calc(100dvh - var(--nav-h) - var(--safe-b) - 330px); min-height: 420px; }
+@media (min-width: 1000px) {
+  .ia-page { grid-template-columns: 300px minmax(0, 1fr); align-items: start; }
+  .ia-chats { max-height: calc(100dvh - 260px); }
+  .ia-chat { height: calc(100dvh - 190px); }
+}
+[data-theme=light] .jia-fab { box-shadow: 0 10px 30px rgba(0,0,0,.12), 0 0 20px rgba(204,0,0,.15); }
+[data-theme=light] .jia-pop { box-shadow: 0 24px 70px rgba(0,0,0,.18); }

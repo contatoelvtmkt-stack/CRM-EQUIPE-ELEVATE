@@ -229,7 +229,7 @@ async function render() {
   $('#app').innerHTML = `
     <aside class="side">
       <button class="side-toggle" id="side-toggle" aria-label="Recolher ou abrir o menu" title="Recolher menu">${I.back}</button>
-      ${state.settings?.company?.logo_url ? `<img class="logo logo-co" src="${esc(state.settings.company.logo_url)}" alt="${esc(state.settings.company.name || 'Logo')}">` : '<img class="logo" src="assets/img/logo.svg" alt="Elevate">'}
+      ${state.settings?.company?.logo_url ? `<img class="logo logo-co" src="${esc(state.settings.company.logo_url)}" alt="${esc(state.settings.company.name || 'Logo')}">` : '<img class="logo logo-full" src="assets/img/logo.svg" alt="Elevate"><img class="logo-mark" src="assets/img/simbolo-branco.svg" alt="Elevate">'}
       <button class="btn btn-red new" data-tab="nova">${I.plus} Nova tarefa</button>
       <nav aria-label="Menu principal">
         ${menuGroups().map(([l, it]) => `${l ? `<div class="lbl">${l}</div>` : ''}${it.map(([k, lb, ic]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}" title="${lb}">${ic}<span>${lb}</span></button>`).join('')}`).join('')}

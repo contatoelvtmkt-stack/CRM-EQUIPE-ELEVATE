@@ -1046,7 +1046,9 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
   .side nav button { gap: 10px; padding: 0 8px; height: 44px; }
   .mini .side { width: 84px; padding-left: 12px; padding-right: 12px; }
   .mini.app.shell { padding-left: 84px; }
-  .mini .side .logo { width: 48px; height: 40px; object-fit: cover; object-position: left; margin: 0 0 22px 2px; }
+  .mini .side .logo-full { display: none; }
+  .mini .side .logo-co { width: 48px; height: 40px; object-fit: contain; margin: 0 0 22px 2px; }
+  .mini .side .logo-mark { display: block; width: 36px; height: 36px; margin: 2px auto 24px; }
   .mini .side nav button { justify-content: center; padding: 0; }
   .mini .side nav button > span:not(.ico), .mini .side nav .lbl, .mini .side nav button .badge { display: none; }
   .mini .side nav .lbl + button, .mini .side nav .lbl { margin-top: 0; }
@@ -1373,3 +1375,14 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 .au-fn small { color: var(--muted); text-align: right; }
 .au-fn .bar { grid-column: 1 / -1; margin: 0; height: 6px; background: var(--s3); border-radius: 999px; overflow: hidden; }
 .au-fn .bar .f { background: #f08c2e; }
+
+/* Jeremias redondo */
+.jia-face, .jia-m .jia-av, .jer .face { border-radius: 50%; overflow: hidden; background: none; }
+.jia-fab { border-radius: 999px; padding: 4px; }
+.jia-fab .jia-face { box-shadow: 0 0 0 2px #fff2, 0 4px 14px rgba(204,0,0,.45); }
+.jia-fab-t { padding-right: 14px; }
+.jia-hello .jia-face { box-shadow: 0 0 0 3px var(--red), 0 0 0 7px rgba(204,0,0,.18), 0 12px 30px var(--red-glow); }
+.jer .face { border: 0; box-shadow: 0 0 0 4px var(--black), 0 0 0 6px var(--red), 0 12px 34px var(--red-glow); }
+
+.logo-mark { display: none; }
+[data-theme=light] .logo-mark { content: url('../assets/img/simbolo-preto.svg'); }

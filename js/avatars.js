@@ -145,19 +145,32 @@ export function runnerSVG(key, size = 64) {
 
 // Jeremias: o mascote que pergunta como está o dia
 export const JEREMIAS_SVG = `<svg viewBox="0 0 100 100" width="100%" height="100%" role="img" aria-label="Jeremias">
-  <rect width="100" height="100" fill="#cc0000"/>
-  <rect x="20" y="86" width="60" height="14" fill="#181818"/><polygon points="44,86 56,86 53,100 47,100" fill="#e5e5e5"/>
-  <rect x="24" y="22" width="52" height="62" fill="#f0c39a"/>
-  <rect x="18" y="44" width="8" height="14" fill="#e2ad80"/><rect x="74" y="44" width="8" height="14" fill="#e2ad80"/>
-  <rect x="24" y="22" width="52" height="8" fill="#e8b48a"/>
-  <rect x="40" y="12" width="3" height="12" fill="#3a2a20" transform="rotate(-18 41 18)"/><rect x="49" y="9" width="3" height="14" fill="#3a2a20"/><rect x="58" y="12" width="3" height="12" fill="#3a2a20" transform="rotate(18 59 18)"/>
-  <rect x="27" y="38" width="20" height="16" fill="#e5e5e5" stroke="#181818" stroke-width="3"/><rect x="53" y="38" width="20" height="16" fill="#e5e5e5" stroke="#181818" stroke-width="3"/>
-  <rect x="46" y="43" width="8" height="3" fill="#181818"/>
-  <rect x="35" y="44" width="6" height="6" fill="#181818"/><rect x="59" y="42" width="6" height="6" fill="#181818"/>
-  <rect x="30" y="33" width="14" height="3" fill="#3a2a20" transform="rotate(-8 37 34)"/><rect x="56" y="31" width="14" height="3" fill="#3a2a20" transform="rotate(10 63 32)"/>
-  <rect x="46" y="54" width="8" height="8" fill="#e2ad80"/>
-  <path d="M28 66 L50 61 L72 66 L66 72 L50 68 L34 72 Z" fill="#3a2a20"/>
-  <rect x="44" y="74" width="12" height="4" fill="#9c3b2c"/>
+  <defs>
+    <radialGradient id="jbg" cx="35%" cy="25%" r="85%"><stop offset="0" stop-color="#ff4a3d"/><stop offset=".6" stop-color="#cc0000"/><stop offset="1" stop-color="#7a0000"/></radialGradient>
+    <linearGradient id="jsk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd9b5"/><stop offset="1" stop-color="#eeb48a"/></linearGradient>
+    <clipPath id="jcl"><circle cx="50" cy="50" r="50"/></clipPath>
+  </defs>
+  <g clip-path="url(#jcl)">
+    <circle cx="50" cy="50" r="50" fill="url(#jbg)"/>
+    <circle cx="18" cy="20" r="10" fill="#fff" opacity=".08"/><circle cx="84" cy="74" r="16" fill="#000" opacity=".08"/>
+    <path d="M18 104 C20 82 34 74 50 74 C66 74 80 82 82 104 Z" fill="#181818"/>
+    <path d="M43 75 L50 86 L57 75 Z" fill="#f3f3f3"/><path d="M48.5 80 L51.5 80 L52.5 92 L50 95 L47.5 92 Z" fill="#cc0000"/>
+    <ellipse cx="26" cy="50" rx="6" ry="8" fill="#eeb48a"/><ellipse cx="74" cy="50" rx="6" ry="8" fill="#eeb48a"/>
+    <rect x="44" y="62" width="12" height="14" rx="5" fill="#e8a97c"/>
+    <ellipse cx="50" cy="47" rx="24" ry="27" fill="url(#jsk)"/>
+    <path d="M28 38 C28 22 40 16 50 16 C61 16 72 22 72 36 C66 30 60 28 50 30 C41 28 33 31 28 38 Z" fill="#3a2a20"/>
+    <path d="M41 19 L36 9 M50 17 L50 6 M59 19 L65 9" stroke="#3a2a20" stroke-width="4" stroke-linecap="round"/>
+    <path d="M33 37 Q39 33 45 36 M55 36 Q61 33 67 37" stroke="#3a2a20" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <circle cx="39" cy="46" r="8.5" fill="#fff" fill-opacity=".85" stroke="#181818" stroke-width="3"/>
+    <circle cx="61" cy="46" r="8.5" fill="#fff" fill-opacity=".85" stroke="#181818" stroke-width="3"/>
+    <path d="M47.5 46 Q50 44 52.5 46" stroke="#181818" stroke-width="3" fill="none"/>
+    <circle cx="40" cy="47" r="3.2" fill="#181818"/><circle cx="62" cy="47" r="3.2" fill="#181818"/>
+    <circle cx="41.2" cy="45.6" r="1" fill="#fff"/><circle cx="63.2" cy="45.6" r="1" fill="#fff"/>
+    <ellipse cx="33" cy="57" rx="4" ry="2.4" fill="#ff8a7a" opacity=".55"/><ellipse cx="67" cy="57" rx="4" ry="2.4" fill="#ff8a7a" opacity=".55"/>
+    <path d="M47 52 Q50 57 53 52" stroke="#d99670" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+    <path d="M36 61 C41 57 46 58 50 60 C54 58 59 57 64 61 C60 64 55 63 50 62 C45 63 40 64 36 61 Z" fill="#3a2a20"/>
+    <path d="M44 65 Q50 69 56 65" stroke="#9c3b2c" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+  </g>
 </svg>`;
 
 export const TURTLE_SVG = `<svg class="turtle" viewBox="0 0 40 24" width="30" height="18" aria-hidden="true">

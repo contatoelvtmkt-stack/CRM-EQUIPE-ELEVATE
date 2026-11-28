@@ -10,7 +10,8 @@ const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ||
   (() => { try { return JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default ?? ''; } catch { return ''; } })();
 const GEMINI = Deno.env.get('GEMINI_API_KEY') ?? '';
-const MODELS = [Deno.env.get('GEMINI_MODEL'), 'gemini-flash-latest', 'gemini-2.5-flash'].filter(Boolean) as string[];
+// do mais rápido para o mais completo; se um estiver sobrecarregado (503) ou no limite (429), tenta o próximo
+const MODELS = [...new Set([Deno.env.get('GEMINI_MODEL'), 'gemini-2.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'].filter(Boolean))] as string[];
 const DAILY_LIMIT = Number(Deno.env.get('JEREMIAS_LIMITE_DIA') ?? 80); // mensagens por pessoa por dia
 
 const cors = {
@@ -156,29 +157,41 @@ async function buildContext(me: Obj, settings: Obj) {
 
 // ---------- Gemini ----------
 async function gemini(system: string, history: Obj[]) {
-  const body = JSON.stringify({
+  const base = {
     systemInstruction: { parts: [{ text: system }] },
-    contents: history.map((m) => ({ role: m.role, parts: [{ text: m.content }] })),
-    generationConfig: { temperature: 0.7, maxOutputTokens: 2048 }
-  });
-  let lastErr = '';
+    // junta mensagens seguidas do mesmo lado (ex.: pergunta que ficou sem resposta por erro)
+    contents: history.reduce((acc: Obj[], m) => { const last = acc[acc.length - 1]; if (last && last.role === m.role) last.parts[0].text += `\n\n${m.content}`; else acc.push({ role: m.role, parts: [{ text: m.content }] }); return acc; }, [])
+  };
+  const call = async (model: string, thinking: boolean) => {
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 25000);
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI },
+        body: JSON.stringify({ ...base, generationConfig: { temperature: 0.7, maxOutputTokens: 2048, ...(thinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } })
+      });
+      return { r, d: await r.json().catch(() => ({})) };
+    } catch { return { r: { ok: false, status: 504 } as Response, d: {} as Obj }; } finally { clearTimeout(timer); }
+  };
+  let lastErr = '', busyCount = 0;
   for (const model of MODELS) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI }, body
-    });
-    const d = await r.json().catch(() => ({}));
+    // sem "pensar" responde bem mais rápido; se o modelo não aceitar a opção, tenta sem ela
+    let { r, d } = await call(model, true);
+    if (!r.ok && r.status === 400 && /thinking/i.test(d.error?.message || '')) ({ r, d } = await call(model, false));
+    if ((r.status === 503 || r.status === 500 || r.status === 504) && busyCount < 2) { await new Promise((ok) => setTimeout(ok, 800)); ({ r, d } = await call(model, true)); }
     if (r.ok) {
-      const text = (d.candidates?.[0]?.content?.parts ?? []).map((p: Obj) => p.text ?? '').join('').trim();
+      const text = (d.candidates?.[0]?.content?.parts ?? []).filter((p: Obj) => !p.thought).map((p: Obj) => p.text ?? '').join('').trim();
       if (text) return text;
-      lastErr = d.candidates?.[0]?.finishReason === 'SAFETY' ? 'A resposta foi bloqueada pelo filtro de segurança do Gemini. Tente reformular.' : 'O Gemini não devolveu resposta.';
-      break;
+      if (d.candidates?.[0]?.finishReason === 'SAFETY') throw new Error('A resposta foi bloqueada pelo filtro de segurança do Gemini. Tente reformular.');
+      lastErr = 'O Gemini não devolveu resposta.'; continue;
     }
-    lastErr = d.error?.message || `Erro ${r.status} no Gemini`;
-    if (r.status === 429) { lastErr = 'O limite gratuito do Gemini foi atingido por agora. Tente de novo em alguns minutos.'; break; }
-    if (r.status === 400 && /API key/i.test(lastErr)) { lastErr = 'A chave do Gemini (GEMINI_API_KEY) é inválida. Gere outra em aistudio.google.com.'; break; }
-    if (r.status !== 404) break; // 404 = modelo não existe: tenta o próximo
+    const msg = d.error?.message || '';
+    if (r.status === 400 && /API key/i.test(msg)) throw new Error('A chave do Gemini (GEMINI_API_KEY) é inválida. Gere outra em aistudio.google.com.');
+    if (r.status === 503 || r.status === 500 || r.status === 504) { busyCount++; lastErr = 'O Gemini está sobrecarregado agora. Tente de novo em instantes.'; continue; }
+    if (r.status === 429) { lastErr = 'O limite gratuito do Gemini foi atingido por agora. Tente de novo em alguns minutos.'; continue; }
+    if (r.status === 404 || r.status === 400) { lastErr = lastErr || msg || `Erro ${r.status} no Gemini`; continue; }
+    lastErr = msg || `Erro ${r.status} no Gemini`;
   }
-  throw new Error(lastErr);
+  throw new Error(lastErr || 'O Gemini não respondeu. Tente de novo.');
 }
 
 Deno.serve(async (req) => {

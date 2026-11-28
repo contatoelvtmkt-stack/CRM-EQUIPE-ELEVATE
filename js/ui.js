@@ -34,8 +34,8 @@ export const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', '
 
 // cores dos status (as mesmas no gráfico, na barra e na legenda)
 export const SWATCH = {
-  finalizada: '#e5e5e5', incompleta: '#cc0000', nao_realizada: 'var(--tex)',
-  em_alteracao: 'var(--tex-w)', pendente: '#4a4a4a'
+  finalizada: 'var(--white)', incompleta: '#cc0000', nao_realizada: 'var(--tex)',
+  em_alteracao: 'var(--tex-w)', pendente: 'var(--muted-2)'
 };
 
 const p = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square">${d}</svg>`;
@@ -56,6 +56,11 @@ export const I = {
   arrow: p('<path d="M4 12h15M13 6l6 6-6 6"/>'),
   back: p('<path d="M20 12H5M11 6l-6 6 6 6"/>'),
   out: p('<path d="M14 4H4v16h10M10 12h11M17 8l4 4-4 4"/>'),
+  sun: p('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+  moon: p('<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'),
+  gear: p('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
+  down: p('<path d="M6 9l6 6 6-6"/>'),
+  spark: p('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>'),
   info: p('<rect x="3" y="3" width="18" height="18"/><path d="M12 11v6M12 7v1"/>'),
   search: p('<rect x="4" y="4" width="12" height="12"/><path d="M16 16l5 5"/>'),
   link: p('<path d="M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12 6.3"/><path d="M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.6-1.6"/>'),
@@ -245,3 +250,14 @@ export async function busy(btn, fn) {
 }
 
 export const emptyBox = (msg) => `<div class="empty"><img src="assets/img/seta.svg" alt=""><p>${msg}</p></div>`;
+
+// ---------- Tema claro / escuro ----------
+export const theme = {
+  get() { return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'; },
+  set(t) {
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem('elvt-theme', t); } catch { /* sem armazenamento */ }
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'light' ? '#f3f3f3' : '#181818');
+  },
+  toggle() { this.set(this.get() === 'light' ? 'dark' : 'light'); }
+};

@@ -5,7 +5,7 @@ import { AVATARS, avatarSVG, avatarName, runnerSVG, TURTLE_SVG } from './avatars
 import {
   I, ROLES, STAGES, STAGE, WD, SWATCH, state, isManager, isReviewer, person, clientName, $, esc, firstName, initials,
   dObj, fmtShort, fmtDay, weekStart, sortTasks, summary, saudacao, face, toast, openSheet, countUp, busy, emptyBox, hhmm, ago, isLate
-} from './ui.js';
+, theme } from './ui.js';
 import { taskCard, kCard, taskSheet, newTaskSheet } from './tasks.js';
 import { donut, weekBars } from './charts.js';
 
@@ -14,7 +14,7 @@ const seta = '<img class="seta-up" src="assets/img/seta.svg" alt="">';
 
 const topBar = (sub, title, right = '') => `
   <header class="top rise">
-    <button class="av-frame" data-go="perfil" aria-label="Seu perfil">${face(state.me, 46)}</button>
+    <button class="av-frame" data-acct aria-haspopup="menu" aria-label="Sua conta: perfil, tema e sair">${face(state.me, 46)}</button>
     <div class="hello"><small>${sub}</small><h1>${title}</h1></div>
     ${right || `<span class="star-pill" title="Estrelas acumuladas">${I.star}${state.me.stars}</span>`}
   </header>`;
@@ -43,10 +43,10 @@ const heroBar = (c) => {
   const pct = (n) => (c.total ? (n / c.total) * 100 : 0);
   return `<div class="bar"><span class="f" style="width:${pct(c.finalizada)}%"></span><span class="p" style="width:${pct(c.incompleta)}%"></span><span class="n" style="width:${pct(c.nao_realizada)}%"></span><span class="a" style="width:${pct(c.em_alteracao)}%"></span></div>
     <div class="legend">
-      <span><i style="background:#181818"></i>Finalizadas ${c.finalizada}</span>
+      <span><i style="background:var(--black)"></i>Finalizadas ${c.finalizada}</span>
       <span><i style="background:#cc0000"></i>Incompletas ${c.incompleta}</span>
       <span><i style="background:var(--tex)"></i>Não realizadas ${c.nao_realizada}</span>
-      <span><i style="background:repeating-linear-gradient(135deg,#181818 0 2px,transparent 2px 4px)"></i>Em alteração ${c.em_alteracao}</span>
+      <span><i style="background:repeating-linear-gradient(135deg,var(--black) 0 2px,transparent 2px 4px)"></i>Em alteração ${c.em_alteracao}</span>
     </div>`;
 };
 
@@ -724,20 +724,25 @@ export async function viewPerfil() {
 function syncMe() {
   const i = state.people.findIndex((p) => p.id === state.me.id);
   if (i >= 0) state.people[i] = { ...state.people[i], ...state.me };
-  const side = document.querySelector('.side .me');
+  const side = document.querySelector('.appbar .acct');
   if (side) side.querySelector('.av-slot').innerHTML = face(state.me, 36);
 }
 
 // =====================================================================
 // MAIS (menu do celular)
 // =====================================================================
-export function viewMais(items) {
+export function viewMais(groups) {
+  let i = 0;
   view().innerHTML = `${topBar('Tudo do CRM', 'Menu')}
-    <div class="page"><div class="menu-list" style="margin-top:12px">
-      ${items.map(([k, l, ic], i) => `<button class="card rise" style="--i:${i}" data-go="${k}">${ic}<span>${l}</span>${I.arrow}</button>`).join('')}
-      <button class="card rise" id="out2">${I.out}<span>Sair</span></button>
-    </div></div>`;
+    <div class="page">
+      ${groups.map(([l, it]) => `${l ? `<div class="menu-group">${l}</div>` : ''}<div class="menu-list">
+        ${it.map(([k, lb, ic]) => `<button class="card rise" style="--i:${i++}" data-go="${k}">${ic}<span>${lb}</span>${I.arrow}</button>`).join('')}</div>`).join('')}
+      <div class="menu-group">Aparência</div>
+      <div class="menu-list"><button class="card rise" id="theme2">${theme.get() === 'light' ? I.moon : I.sun}<span>${theme.get() === 'light' ? 'Tema escuro' : 'Tema claro'}</span></button>
+      <button class="card rise" id="out2">${I.out}<span>Sair</span></button></div>
+    </div>`;
   bindCommon();
+  $('#theme2').onclick = () => { theme.toggle(); viewMais(groups); };
   $('#out2').onclick = () => api.signOut();
 }
 

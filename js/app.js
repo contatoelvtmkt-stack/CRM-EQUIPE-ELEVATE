@@ -1,7 +1,7 @@
 import { api, todayBR } from './api.js';
 import { JEREMIAS_SVG, TURTLE_SVG } from './avatars.js';
 import { JEREMIAS_EVERY_MIN } from './config.js';
-import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, ROLES, sheetOpen } from './ui.js';
+import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, ROLES, sheetOpen, theme } from './ui.js';
 import { newTaskSheet } from './tasks.js';
 import { viewHoje, viewPainel, viewFluxo, viewRanking, viewChat, viewEnergia, viewEquipe, viewPerfil, viewMais, viewRelatorios, viewSatisfacao } from './views.js';
 import { viewSaldos, viewFinanceiro, loadLowBalances, lowBalancePopup, isAdsTeam } from './admin.js';
@@ -114,16 +114,60 @@ function renderWaiting() {
 // ---------------------------------------------------------------------
 // Estrutura: menu lateral (desktop) + barra inferior (celular)
 // ---------------------------------------------------------------------
-function menuItems() {
-  const items = [['hoje', 'Hoje', I.home], ['painel', 'Painel', I.chart]];
-  if (isReviewer()) items.push(['fluxo', 'Kanban', I.flow], ['relatorios', 'Relatórios', I.report], ['satisfacao', 'Satisfação', I.star]);
-  items.push(['ranking', 'Ranking', I.trophy], ['chat', 'Chat da equipe', I.chat]);
-  if (isAdsTeam()) items.push(['saldos', 'Saldos de anúncios', I.wallet]);
-  if (state.me.role === 'admin') items.push(['financeiro', 'Financeiro', I.cash]);
-  if (isManager()) items.push(['energia', 'Energia do time', I.bolt], ['equipe', 'Equipe e clientes', I.team]);
-  items.push(['perfil', 'Perfil', I.user]);
-  return items;
+function menuGroups() {
+  const me = state.me, rev = isReviewer(), mgr = isManager(), adm = me.role === 'admin';
+  const g = [
+    ['', [['hoje', 'Hoje', I.home], ['painel', 'Painel', I.chart]]],
+    ['Produção', [rev && ['fluxo', 'Kanban', I.flow], rev && ['relatorios', 'Relatórios', I.report], rev && ['satisfacao', 'Satisfação', I.star]]],
+    ['Equipe', [['ranking', 'Ranking', I.trophy], ['chat', 'Chat da equipe', I.chat], mgr && ['energia', 'Energia do time', I.bolt]]],
+    ['Gestão', [isAdsTeam() && ['saldos', 'Saldos de anúncios', I.wallet], adm && ['financeiro', 'Financeiro', I.cash], mgr && ['equipe', 'Equipe e clientes', I.team]]]
+  ];
+  return g.map(([l, it]) => [l, it.filter(Boolean)]).filter(([, it]) => it.length);
 }
+function menuItems() { return [...menuGroups().flatMap(([, it]) => it), ['perfil', 'Perfil', I.user]]; }
+
+// menu da conta (canto superior direito): perfil, configurações, tema, sair
+function openAcctMenu(anchor) {
+  document.querySelector('.acct-menu')?.remove();
+  const m = document.createElement('div');
+  m.className = 'acct-menu card';
+  m.setAttribute('role', 'menu');
+  const light = theme.get() === 'light';
+  m.innerHTML = `<div class="am-head">${face(state.me, 40)}<div><b>${esc(state.me.name)}</b><small>${ROLES[state.me.role]} · ${I.star}${state.me.stars}</small></div></div>
+    <button role="menuitem" data-am="perfil">${I.user}<span>Meu perfil</span></button>
+    ${state.me.role === 'admin' ? `<button role="menuitem" data-am="config">${I.gear}<span>Configurações</span></button>` : ''}
+    <button role="menuitem" data-am="tema" class="am-theme">${light ? I.moon : I.sun}<span>${light ? 'Tema escuro' : 'Tema claro'}</span></button>
+    <button role="menuitem" data-am="sair">${I.out}<span>Sair</span></button>`;
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect();
+  const w = Math.min(280, innerWidth - 24);
+  m.style.width = `${w}px`;
+  m.style.top = `${r.bottom + 8}px`;
+  m.style.left = `${Math.max(12, Math.min(innerWidth - w - 12, r.right - w))}px`;
+  if (r.left < innerWidth / 2) m.style.left = `${Math.max(12, r.left)}px`;
+  const close = () => { m.remove(); document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', esc_); };
+  const out = (e) => { if (!m.contains(e.target) && !anchor.contains(e.target)) close(); };
+  const esc_ = (e) => { if (e.key === 'Escape') close(); };
+  setTimeout(() => { document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', esc_); });
+  m.onclick = (e) => {
+    const b = e.target.closest('[data-am]'); if (!b) return;
+    const a = b.dataset.am; close();
+    if (a === 'sair') return api.signOut();
+    if (a === 'tema') { theme.toggle(); return syncThemeBtn(); }
+    state.tab = a; saveTab(); window.scrollTo(0, 0); render();
+  };
+  m.querySelector('button')?.focus();
+}
+function syncThemeBtn() {
+  const b = document.querySelector('.appbar .theme-btn'); if (!b) return;
+  const light = theme.get() === 'light';
+  b.innerHTML = light ? I.moon : I.sun;
+  b.title = light ? 'Mudar para o tema escuro' : 'Mudar para o tema claro';
+  b.setAttribute('aria-label', b.title);
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-acct]'); if (b && state.me) { e.preventDefault(); e.stopPropagation(); openAcctMenu(b); }
+}, true);
 
 // botão "Atualizar" em todo menu: recarrega só a tela aberta
 let currentView = null;
@@ -164,35 +208,42 @@ async function render() {
   const fourth = isReviewer() ? ['fluxo', 'Fluxo', I.flow] : ['chat', 'Chat', I.chat];
   const bottom = [['hoje', 'Hoje', I.home], ['painel', 'Painel', I.chart], ['nova', '', I.plus], fourth, ['mais', 'Mais', I.more]];
   const inBottom = new Set(bottom.map((b) => b[0]));
-  const moreItems = items.filter(([k]) => !inBottom.has(k));
+  const moreGroups = [...menuGroups(), ['Conta', [['perfil', 'Meu perfil', I.user], ...(state.me.role === 'admin' ? [['config', 'Configurações', I.gear]] : [])]]]
+    .map(([l, it]) => [l, it.filter(([k]) => !inBottom.has(k))]).filter(([, it]) => it.length);
   const onMore = state.tab === 'mais' || (!inBottom.has(state.tab));
 
   $('#app').className = 'app shell';
   $('#app').innerHTML = `
     <aside class="side">
       <img class="logo" src="assets/img/logo.svg" alt="Elevate">
-      <nav aria-label="Menu principal">
-        ${items.map(([k, l, ic]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}">${ic}<span>${l}</span></button>`).join('')}
-      </nav>
       <button class="btn btn-red new" data-tab="nova">${I.plus} Nova tarefa</button>
-      <div class="me card"><span class="av-slot">${face(state.me, 36)}</span><div><b>${esc(state.me.name)}</b><small>${ROLES[state.me.role]}</small></div><span class="star-pill" style="height:32px;padding:0 8px">${I.star}${state.me.stars}</span></div>
+      <nav aria-label="Menu principal">
+        ${menuGroups().map(([l, it]) => `${l ? `<div class="lbl">${l}</div>` : ''}${it.map(([k, lb, ic]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}">${ic}<span>${lb}</span></button>`).join('')}`).join('')}
+      </nav>
     </aside>
+    <header class="appbar">
+      <button class="icon-btn theme-btn"></button>
+      <button class="acct" data-acct aria-haspopup="menu"><span class="av-slot">${face(state.me, 36)}</span><span class="acct-t"><b>${esc(state.me.name)}</b><small>${ROLES[state.me.role]}</small></span>${I.down}</button>
+    </header>
     <main id="view"></main>
     <nav class="nav" aria-label="Menu">${bottom.map(([k, l, ic]) => k === 'nova'
       ? `<button class="plus" data-tab="nova" aria-label="Nova tarefa">${ic}</button>`
       : `<button data-tab="${k}" class="${(k === 'mais' ? onMore : state.tab === k) ? 'on' : ''}">${ic}<span>${l}</span></button>`).join('')}
     </nav>`;
+  syncThemeBtn();
+  $('.appbar .theme-btn').onclick = () => { theme.toggle(); syncThemeBtn(); };
   $('#app').querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => {
     if (b.dataset.tab === 'nova') return newTaskSheet();
     state.tab = b.dataset.tab; saveTab(); window.scrollTo(0, 0); render();
   }));
   const views = {
     hoje: viewHoje, painel: viewPainel, fluxo: viewFluxo, ranking: viewRanking, chat: viewChat,
-    energia: viewEnergia, equipe: viewEquipe, perfil: viewPerfil, relatorios: viewRelatorios, satisfacao: viewSatisfacao, saldos: viewSaldos, financeiro: () => viewFinanceiro(), mais: () => viewMais(moreItems)
+    energia: viewEnergia, equipe: viewEquipe, perfil: viewPerfil, relatorios: viewRelatorios, satisfacao: viewSatisfacao, saldos: viewSaldos, financeiro: () => viewFinanceiro(), mais: () => viewMais(moreGroups)
   };
   if (state.tab !== 'relatorios') state.relClient = null;
   if ((state.tab === 'saldos' && !isAdsTeam()) || (state.tab === 'financeiro' && state.me.role !== 'admin')) state.tab = 'hoje';
   if ((['fluxo', 'relatorios', 'satisfacao'].includes(state.tab) && !isReviewer()) || (['energia', 'equipe'].includes(state.tab) && !isManager())) state.tab = 'hoje';
+  if (!views[state.tab]) state.tab = 'hoje';
   saveTab();
   currentView = views[state.tab];
   try { await views[state.tab](); } catch (e) { toast(e.message); }

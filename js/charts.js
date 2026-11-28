@@ -2,14 +2,14 @@ import { STATUS, tip, esc } from './ui.js';
 
 const ORDER = ['finalizada', 'incompleta', 'nao_realizada', 'em_alteracao', 'pendente'];
 const SVG_FILL = {
-  finalizada: '#e5e5e5', incompleta: '#cc0000', nao_realizada: 'url(#tx-red)', em_alteracao: 'url(#tx-white)', pendente: '#4a4a4a'
+  finalizada: 'var(--white)', incompleta: '#cc0000', nao_realizada: 'url(#tx-red)', em_alteracao: 'url(#tx-white)', pendente: 'var(--muted-2)'
 };
 const LEG_FILL = {
-  finalizada: '#e5e5e5', incompleta: '#cc0000', nao_realizada: 'var(--tex)', em_alteracao: 'var(--tex-w)', pendente: '#4a4a4a'
+  finalizada: 'var(--white)', incompleta: '#cc0000', nao_realizada: 'var(--tex)', em_alteracao: 'var(--tex-w)', pendente: 'var(--muted-2)'
 };
 const PATTERNS = `<defs>
-  <pattern id="tx-red" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#2a0000"/><rect width="2" height="5" fill="#cc0000"/></pattern>
-  <pattern id="tx-white" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(135)"><rect width="5" height="5" fill="#2a2a2a"/><rect width="2" height="5" fill="#e5e5e5"/></pattern>
+  <pattern id="tx-red" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" style="fill:var(--s3)"/><rect width="2" height="5" fill="#cc0000"/></pattern>
+  <pattern id="tx-white" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(135)"><rect width="5" height="5" style="fill:var(--s3)"/><rect width="2" height="5" style="fill:var(--white)"/></pattern>
 </defs>`;
 
 // Rosca: distribuição dos status do dia. Legenda sempre visível + dica ao passar.
@@ -19,9 +19,9 @@ export function donut(c, centerLabel = 'finalizadas') {
   let acc = 0;
   const arcs = ORDER.filter((k) => c[k] > 0).map((k) => {
     const len = (c[k] / total) * C;
-    const a = `<circle class="seg-arc" data-k="${k}" cx="70" cy="70" r="${r}" fill="none" stroke="${SVG_FILL[k]}" stroke-width="14"
+    const a = `<circle class="seg-arc" data-k="${k}" cx="70" cy="70" r="${r}" fill="none" stroke-width="14"
       stroke-dasharray="${Math.max(0, len - gap)} ${C}" stroke-dashoffset="${-acc}"
-      style="animation: rise .6s both"/>`;
+      style="stroke:${SVG_FILL[k]};animation: rise .6s both"/>`;
     acc += len;
     return a;
   }).join('');
@@ -29,7 +29,7 @@ export function donut(c, centerLabel = 'finalizadas') {
   const html = `<div class="donut-wrap">
     <div class="donut">
       <svg viewBox="0 0 140 140" role="img" aria-label="Status das demandas">${PATTERNS}
-        <circle cx="70" cy="70" r="${r}" fill="none" stroke="#262626" stroke-width="14"/>${arcs}</svg>
+        <circle cx="70" cy="70" r="${r}" fill="none" stroke-width="14" style="stroke:var(--s2)"/>${arcs}</svg>
       <div class="center"><b><span data-count="${pct}">0</span>%</b><small>${centerLabel}</small></div>
     </div>
     <div class="dlegend">${ORDER.map((k) => `<div><i style="background:${LEG_FILL[k]}"></i>${STATUS[k]}<b>${c[k]}</b></div>`).join('')}</div>

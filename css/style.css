@@ -24,7 +24,7 @@
   --tex-w: repeating-linear-gradient(135deg, var(--white) 0 2px, transparent 2px 5px);
 }
 
-* { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0 !important; }
+* { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0; }
 html, body { min-height: 100%; }
 body {
   font-family: 'Glancyr', system-ui, sans-serif;
@@ -1019,3 +1019,40 @@ input[type=date]::-webkit-date-and-time-value, input[type=datetime-local]::-webk
 }
 [data-theme=light] .jia-fab { box-shadow: 0 10px 30px rgba(0,0,0,.12), 0 0 20px rgba(204,0,0,.15); }
 [data-theme=light] .jia-pop { box-shadow: 0 24px 70px rgba(0,0,0,.18); }
+
+/* =====================================================================
+   FORMAS: quadrado é a identidade (cards, botões, campos, tags);
+   avatares, logos de cliente e ícones ganham formas arredondadas
+   ===================================================================== */
+.avatar, .av-frame, .client-logo, .ap-logo, .acct .av-slot svg, .acct .av-slot img { border-radius: 50%; overflow: hidden; }
+.av-frame { padding: 2px; }
+.jia-face, .jia-m .jia-av { border-radius: 30%; }
+.badge { border-radius: 999px; }
+.ico { display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; background: color-mix(in srgb, var(--ic) 16%, transparent); color: var(--ic); transition: transform .2s var(--ease), background .2s; }
+.ico svg { width: 18px; height: 18px; color: var(--ic) !important; filter: none !important; }
+button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, transparent); }
+.on > .ico { transform: scale(1.04); }
+[data-theme=light] .ico { background: color-mix(in srgb, var(--ic) 13%, #fff); }
+.menu-list .ico { width: 38px; height: 38px; }
+
+/* menu lateral recolhível */
+.side-toggle { display: none; }
+@media (min-width: 1000px) {
+  .side { transition: width .25s var(--ease); }
+  .app.shell { transition: padding-left .25s var(--ease); }
+  .side-toggle { display: grid; place-items: center; position: absolute; top: 30px; right: -14px; width: 28px; height: 28px; border-radius: 50%; background: var(--s1); border: 1px solid var(--line-hi); color: var(--muted); z-index: 2; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+  .side-toggle:hover { color: var(--white); border-color: var(--red); }
+  .side-toggle svg { width: 14px; height: 14px; transition: transform .25s; }
+  .side nav button { gap: 10px; padding: 0 8px; height: 44px; }
+  .mini .side { width: 84px; padding-left: 12px; padding-right: 12px; }
+  .mini.app.shell { padding-left: 84px; }
+  .mini .side .logo { width: 48px; height: 40px; object-fit: cover; object-position: left; margin: 0 0 22px 2px; }
+  .mini .side nav button { justify-content: center; padding: 0; }
+  .mini .side nav button > span:not(.ico), .mini .side nav .lbl, .mini .side nav button .badge { display: none; }
+  .mini .side nav .lbl + button, .mini .side nav .lbl { margin-top: 0; }
+  .mini .side nav .lbl { display: block; height: 1px; padding: 0; margin: 10px 8px; background: var(--line); font-size: 0; }
+  .mini .side .new { padding: 0; font-size: 0; gap: 0; }
+  .mini .side .new svg { width: 22px; height: 22px; }
+  .mini .side-toggle svg { transform: rotate(180deg); }
+}
+.side nav button > span:not(.ico):not(.badge) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }

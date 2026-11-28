@@ -1,7 +1,7 @@
 import { api, todayBR } from './api.js';
 import { JEREMIAS_SVG, TURTLE_SVG } from './avatars.js';
 import { JEREMIAS_EVERY_MIN } from './config.js';
-import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, ROLES, sheetOpen, theme, feature, menuHidden } from './ui.js';
+import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, ROLES, sheetOpen, theme, feature, menuHidden, ico } from './ui.js';
 import { viewConfig } from './settings.js';
 import { mountJeremias, viewIA } from './jeremias.js';
 import { newTaskSheet } from './tasks.js';
@@ -126,9 +126,9 @@ function menuGroups() {
     ['Gestão', [isAdsTeam() && ['saldos', 'Saldos de anúncios', I.wallet], adm && ['financeiro', 'Financeiro', I.cash], mgr && ['equipe', 'Equipe e clientes', I.team]]]
   ];
   if (adm) g[3][1].push(['config', 'Configurações', I.gear]);
-  return g.map(([l, it]) => [l, it.filter((x) => x && !menuHidden(x[0]))]).filter(([, it]) => it.length);
+  return g.map(([l, it]) => [l, it.filter((x) => x && !menuHidden(x[0])).map(([k, lb, svg]) => [k, lb, ico(k, svg)])]).filter(([, it]) => it.length);
 }
-function menuItems() { return [...menuGroups().flatMap(([, it]) => it), ['perfil', 'Perfil', I.user]]; }
+function menuItems() { return [...menuGroups().flatMap(([, it]) => it), ['perfil', 'Perfil', ico('perfil', I.user)]]; }
 
 // menu da conta (canto superior direito): perfil, configurações, tema, sair
 function openAcctMenu(anchor) {
@@ -212,17 +212,18 @@ async function render() {
   const fourth = isReviewer() && !menuHidden('fluxo') ? ['fluxo', 'Fluxo', I.flow] : ['chat', 'Chat', I.chat];
   const bottom = [['hoje', 'Hoje', I.home], ['painel', 'Painel', I.chart], ['nova', '', I.plus], fourth, ['mais', 'Mais', I.more]];
   const inBottom = new Set(bottom.map((b) => b[0]));
-  const moreGroups = [...menuGroups(), ['Conta', [['perfil', 'Meu perfil', I.user]]]]
+  const moreGroups = [...menuGroups(), ['Conta', [['perfil', 'Meu perfil', ico('perfil', I.user)]]]]
     .map(([l, it]) => [l, it.filter(([k]) => !inBottom.has(k))]).filter(([, it]) => it.length);
   const onMore = state.tab === 'mais' || (!inBottom.has(state.tab));
 
-  $('#app').className = 'app shell';
+  $('#app').className = `app shell${store.get('elvt-side-mini') === '1' ? ' mini' : ''}`;
   $('#app').innerHTML = `
     <aside class="side">
+      <button class="side-toggle" id="side-toggle" aria-label="Recolher ou abrir o menu" title="Recolher menu">${I.back}</button>
       ${state.settings?.company?.logo_url ? `<img class="logo logo-co" src="${esc(state.settings.company.logo_url)}" alt="${esc(state.settings.company.name || 'Logo')}">` : '<img class="logo" src="assets/img/logo.svg" alt="Elevate">'}
       <button class="btn btn-red new" data-tab="nova">${I.plus} Nova tarefa</button>
       <nav aria-label="Menu principal">
-        ${menuGroups().map(([l, it]) => `${l ? `<div class="lbl">${l}</div>` : ''}${it.map(([k, lb, ic]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}">${ic}<span>${lb}</span></button>`).join('')}`).join('')}
+        ${menuGroups().map(([l, it]) => `${l ? `<div class="lbl">${l}</div>` : ''}${it.map(([k, lb, ic]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}" title="${lb}">${ic}<span>${lb}</span></button>`).join('')}`).join('')}
       </nav>
     </aside>
     <header class="appbar">
@@ -234,6 +235,10 @@ async function render() {
       ? `<button class="plus" data-tab="nova" aria-label="Nova tarefa">${ic}</button>`
       : `<button data-tab="${k}" class="${(k === 'mais' ? onMore : state.tab === k) ? 'on' : ''}">${ic}<span>${l}</span></button>`).join('')}
     </nav>`;
+  $('#side-toggle').onclick = () => {
+    const mini = !$('#app').classList.contains('mini');
+    $('#app').classList.toggle('mini', mini); store.set('elvt-side-mini', mini ? '1' : '0');
+  };
   syncThemeBtn();
   $('.appbar .theme-btn').onclick = () => { theme.toggle(); syncThemeBtn(); };
   $('#app').querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => {

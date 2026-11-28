@@ -270,3 +270,13 @@ export const theme = {
   },
   toggle() { this.set(this.get() === 'light' ? 'dark' : 'light'); }
 };
+
+// cor de cada menu (ícone colorido com forma de fundo)
+export const MENU_COLORS = {
+  visao: '#f08c2e', hoje: '#f08c2e', painel: '#f08c2e', agenda: '#2f9be0', ia: '#ff4d4d',
+  fluxo: '#9b5de5', posts: '#e0508f', relatorios: '#3d7be0', satisfacao: '#e0b100',
+  clientes: '#5a6cf0', onboarding: '#ff6b5a', redes: '#14a3a3',
+  ranking: '#e0a020', chat: '#2fb37a', energia: '#8bc34a',
+  saldos: '#22a06b', financeiro: '#0fa3a3', equipe: '#4a8fe0', config: '#8a8a9a', perfil: '#8a8a9a'
+};
+export const ico = (key, svg) => `<span class="ico" style="--ic:${MENU_COLORS[key] || 'var(--red-hi)'}">${svg}</span>`;

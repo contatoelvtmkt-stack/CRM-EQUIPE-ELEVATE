@@ -387,7 +387,7 @@ function commentsBlock(root, rootId) {
 export function newTaskSheet(pre = {}, onDone) {
   const done = onDone || (() => state.render());
   const editing = !!pre.id;
-  const t = { title: '', description: '', priority: 'media', task_date: state.tab === 'hoje' ? state.date : todayBR(), due_date: '', assigned_to: state.me.id, client_id: '', ...pre };
+  const t = { title: '', description: '', priority: 'media', task_date: state.tab === 'visao' ? state.date : todayBR(), due_date: '', assigned_to: state.me.id, client_id: '', ...pre };
   if (!t.due_date) t.due_date = t.task_date;
   const ppl = isManager() ? state.people : [];
   const queue = { links: [], files: [] };

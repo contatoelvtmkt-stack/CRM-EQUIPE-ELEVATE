@@ -120,6 +120,12 @@ function supabaseApi() {
     },
     async review(id, action, note = '', stage = null) { ok(await sb.rpc('review_task', { p_id: id, p_action: action, p_note: note, p_stage: stage })); },
     async updateProfile(id, patch) { return ok(await sb.from('profiles').update(patch).eq('id', id).select().single()); },
+    async events(from, to) { return ok(await sb.from('events').select('*').gte('starts_at', from).lt('starts_at', to).order('starts_at')); },
+    async saveEvent(e) {
+      const row = { ...e }; delete row.id;
+      return e.id ? ok(await sb.from('events').update(row).eq('id', e.id).select().single()) : ok(await sb.from('events').insert(row).select().single());
+    },
+    async deleteEvent(id) { ok(await sb.from('events').delete().eq('id', id)); },
     async aiChats() { return ok(await sb.from('ai_chats').select('*').order('updated_at', { ascending: false }).limit(60)); },
     async aiMessages(chatId) { return ok(await sb.from('ai_messages').select('*').eq('chat_id', chatId).order('created_at')); },
     async aiDeleteChat(id) { ok(await sb.from('ai_chats').delete().eq('id', id)); },
@@ -348,6 +354,13 @@ function demoApi() {
     ...[1, 2, 3, 4, 5, 6].flatMap((d) => ['u3', 'u4', 'u5', 'u6'].map((u, i) => ({ id: uid(), user_id: u, answer: (d + i) % 3 ? 'ok' : 'devagar', created_at: iso(d * 86400e3 + i * 3600e3) })))
   ];
   const aiChats = [], aiMsgs = [];
+  const at = (dayOffset, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + dayOffset); d.setHours(h, m, 0, 0); return d.toISOString(); };
+  const events = [
+    { id: uid(), title: 'Alinhamento semanal do time', kind: 'reuniao', starts_at: at(0, 10), ends_at: at(0, 11), client_id: null, attendees: ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'], private: false, location: '', description: 'Prioridades da semana.', meet_url: 'https://meet.google.com/', created_by: 'u2' },
+    { id: uid(), title: 'Gravação Reels', kind: 'gravacao', starts_at: at(0, 15), ends_at: at(0, 17), client_id: 'c3', attendees: ['u3', 'u5'], private: false, location: 'Café Grão', description: '', created_by: 'u2' },
+    { id: uid(), title: 'Reunião de resultados', kind: 'reuniao', starts_at: at(2, 14, 30), ends_at: at(2, 15, 30), client_id: 'c1', attendees: ['u2', 'u5'], private: false, location: '', description: '', meet_url: 'https://meet.google.com/', created_by: 'u2' },
+    { id: uid(), title: 'Sessão de fotos', kind: 'gravacao', starts_at: at(5, 9), ends_at: at(5, 12), client_id: 'c2', attendees: ['u4'], private: false, location: 'Studio Nova', description: '', created_by: 'u2' }
+  ];
   const messages = [
     { id: uid(), user_id: 'u2', body: 'Bom dia, time! Hoje tem entrega da Clínica Sorriso até as 17h.', created_at: iso(3 * 3600e3) },
     { id: uid(), user_id: 'u3', body: 'Feed já está na revisão interna 🙌', created_at: iso(2.5 * 3600e3) },
@@ -508,6 +521,12 @@ function demoApi() {
       autoSchedule(x);
     },
     async updateProfile(id, patch) { const p = people.find((k) => k.id === id); Object.assign(p, patch); return wait(p); },
+    async events(from, to) { return wait(events.filter((e) => e.starts_at >= from && e.starts_at < to).sort((a, b) => a.starts_at.localeCompare(b.starts_at))); },
+    async saveEvent(e) {
+      if (e.id) { const x = events.find((k) => k.id === e.id); Object.assign(x, e); return wait(x); }
+      const x = { attendees: [], private: false, location: '', description: '', ...e, id: uid(), created_by: me.id, created_at: new Date().toISOString() }; events.push(x); return wait(x);
+    },
+    async deleteEvent(id) { events.splice(events.findIndex((k) => k.id === id), 1); },
     async aiChats() { return wait([...aiChats].sort((a, b) => b.updated_at.localeCompare(a.updated_at))); },
     async aiMessages(chatId) { return wait(aiMsgs.filter((m) => m.chat_id === chatId)); },
     async aiDeleteChat(id) { aiChats.splice(aiChats.findIndex((c) => c.id === id), 1); },

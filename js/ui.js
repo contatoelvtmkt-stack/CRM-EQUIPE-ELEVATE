@@ -86,7 +86,7 @@ export const I = {
 // Estado compartilhado
 // ---------------------------------------------------------------------
 export const state = {
-  me: null, people: [], clients: [], tab: 'hoje',
+  me: null, people: [], clients: [], tab: 'visao',
   date: todayBR(), painelDate: todayBR(), today: todayBR(),
   fluxoStage: 'revisao_interna', fluxoQuery: '', fluxoClient: '',
   settings: {},

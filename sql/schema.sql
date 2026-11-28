@@ -465,6 +465,26 @@ end $$;
 
 
 
+-- ---------- Agenda: reuniões, gravações e compromissos ----------
+create table if not exists public.events (
+  id          uuid primary key default gen_random_uuid(),
+  title       text not null check (length(title) between 1 and 200),
+  kind        text not null default 'reuniao' check (kind in ('reuniao','gravacao','entrega','evento','outro')),
+  starts_at   timestamptz not null,
+  ends_at     timestamptz,
+  all_day     boolean not null default false,
+  client_id   uuid references public.clients(id) on delete set null,
+  location    text not null default '',
+  description text not null default '',
+  meet_url    text,
+  google_event_id text,
+  attendees   uuid[] not null default '{}',
+  private     boolean not null default false,
+  created_by  uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now()
+);
+create index if not exists events_start on public.events (starts_at);
+
 -- ---------- Jeremias IA: conversas de cada pessoa com o agente da sua função ----------
 create table if not exists public.ai_chats (
   id         uuid primary key default gen_random_uuid(),
@@ -873,6 +893,7 @@ alter table public.pulses           enable row level security;
 alter table public.messages         enable row level security;
 alter table public.app_settings     enable row level security;
 alter table public.ai_chats         enable row level security;
+alter table public.events           enable row level security;
 alter table public.ai_messages      enable row level security;
 
 drop policy if exists "perfis visiveis" on public.profiles;
@@ -974,6 +995,19 @@ drop policy if exists "ver energia" on public.pulses;
 create policy "ver energia" on public.pulses for select to authenticated
   using (public.is_manager() or user_id = auth.uid());
 
+-- agenda: o time vê os compromissos da agência; os privados só quem criou e os convidados
+drop policy if exists "agenda: ver" on public.events;
+create policy "agenda: ver" on public.events for select to authenticated
+  using (public.is_member() and (not private or created_by = auth.uid() or auth.uid() = any(attendees) or public.is_admin()));
+drop policy if exists "agenda: criar" on public.events;
+create policy "agenda: criar" on public.events for insert to authenticated
+  with check (public.is_member() and created_by = auth.uid());
+drop policy if exists "agenda: editar" on public.events;
+create policy "agenda: editar" on public.events for update to authenticated
+  using (created_by = auth.uid() or public.is_manager()) with check (public.is_member());
+drop policy if exists "agenda: apagar" on public.events;
+create policy "agenda: apagar" on public.events for delete to authenticated
+  using (created_by = auth.uid() or public.is_manager());
 -- conversas com a IA: cada pessoa só vê e apaga as suas (quem grava as respostas é a função jeremias-ia)
 drop policy if exists "ia: minhas conversas" on public.ai_chats;
 create policy "ia: minhas conversas" on public.ai_chats for select to authenticated using (user_id = auth.uid());
@@ -1004,6 +1038,7 @@ grant select on public.star_days, public.pipeline to authenticated;
 grant execute on function public.daily_rollover() to authenticated;
 grant execute on function public.set_member(uuid, text, text) to authenticated;
 grant select on public.app_settings to authenticated;
+grant select, insert, update, delete on public.events to authenticated;
 grant select, update, delete on public.ai_chats to authenticated;
 grant select on public.ai_messages to authenticated;
 grant execute on function public.save_settings(jsonb) to authenticated;

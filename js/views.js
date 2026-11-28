@@ -8,6 +8,7 @@ import {
 , theme, feature } from './ui.js';
 import { taskCard, kCard, taskSheet, newTaskSheet } from './tasks.js';
 import { donut, weekBars } from './charts.js';
+import { datasEntre } from './datas.js';
 
 const view = () => $('#view');
 const seta = '<img class="seta-up" src="assets/img/seta.svg" alt="">';
@@ -53,6 +54,115 @@ const heroBar = (c) => {
 function bindCommon() {
   view().querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { state.tab = b.dataset.go; state.render(); }));
   countUp(view());
+}
+
+// =====================================================================
+// VISÃO GERAL (minhas demandas, agenda do dia, alertas, metas e time)
+// =====================================================================
+const EV_KIND = { reuniao: 'Reunião', gravacao: 'Gravação', entrega: 'Entrega', evento: 'Evento', outro: 'Compromisso' };
+const hm = (iso) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+const dayOfBR = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(iso));
+export async function viewVisao() {
+  const d = state.date;
+  const today = todayBR();
+  const ws = weekStart(d);
+  const rev = isReviewer(), mgr = isManager();
+  const dayStart = new Date(`${d}T00:00:00-03:00`).toISOString(), dayEnd = new Date(`${addDays(d, 1)}T00:00:00-03:00`).toISOString();
+  const [week, evs, pipe, fbs, teamDay] = await Promise.all([
+    api.tasks({ from: ws, to: addDays(ws, 6), userId: state.me.id }),
+    api.events(dayStart, dayEnd).catch(() => []),
+    rev ? api.pipeline().catch(() => []) : Promise.resolve([]),
+    rev ? api.feedbacks().catch(() => []) : Promise.resolve([]),
+    (rev || mgr) ? api.tasks({ date: d }).catch(() => []) : Promise.resolve([])
+  ]);
+  const list = week.filter((t) => t.task_date === d).sort(sortTasks);
+  const c = summary(list);
+  const late = week.filter((t) => isLate(t) && t.task_date <= today).length;
+
+  // agenda do dia: compromissos, posts e entregas, mais as datas comemorativas
+  const myEvs = evs.filter((e) => !e.attendees?.length || e.attendees.includes(state.me.id) || e.created_by === state.me.id || mgr);
+  const posts = pipe.filter((t) => t.post_at && dayOfBR(t.post_at) === d);
+  const dues = (rev ? pipe : list).filter((t) => t.due_date === d && t.stage !== 'concluido' && t.status !== 'finalizada');
+  const datas = datasEntre(d, addDays(d, 0));
+  const agenda = [
+    ...myEvs.map((e) => ({ t: e.all_day ? '' : hm(e.starts_at), sort: e.starts_at, kind: e.kind, title: e.title, sub: [clientName(e.client_id), e.location].filter(Boolean).join(' · '), meet: e.meet_url, ev: e.id })),
+    ...posts.map((t) => ({ t: hm(t.post_at), sort: t.post_at, kind: 'post', title: t.title, sub: `${clientName(t.client_id) || 'Sem cliente'} · ${t.publish_status === 'publicado' ? 'publicado' : t.scheduled_at ? 'agendado' : 'post do dia'}`, task: t.id })),
+    ...dues.map((t) => ({ t: '', sort: `${d}T23:59`, kind: 'entrega', title: t.title, sub: `Entrega de ${firstName(person(t.assigned_to).name)}${t.client_id ? ' · ' + clientName(t.client_id) : ''}`, task: t.id }))
+  ].sort((a, b) => a.sort.localeCompare(b.sort));
+
+  // alertas
+  const alerts = [];
+  if (late) alerts.push(['late', `${late} demanda${late > 1 ? 's' : ''} atrasada${late > 1 ? 's' : ''}`, 'fluxo']);
+  if (rev) {
+    const internal = pipe.filter((t) => t.stage === 'revisao_interna').length;
+    const client = pipe.filter((t) => t.stage === 'revisao_cliente').length;
+    if (internal) alerts.push(['rev', `${internal} peça${internal > 1 ? 's' : ''} para revisão interna`, 'fluxo']);
+    if (client) alerts.push(['cli', `${client} aguardando o cliente`, 'fluxo']);
+    const week7 = new Date(Date.now() - 7 * 864e5).toISOString();
+    const newFb = fbs.filter((f) => f.updated_at >= week7);
+    if (newFb.length) alerts.push(['fb', `${newFb.length} avaliação${newFb.length > 1 ? 'ões' : ''} nova${newFb.length > 1 ? 's' : ''} de cliente`, 'satisfacao']);
+  }
+  const low = state.lowBalances || [];
+  if (low.length) alerts.push(['bal', `${low.length} conta${low.length > 1 ? 's' : ''} de anúncio com saldo baixo`, 'saldos']);
+  const ALERT_IC = { late: I.clock, rev: I.flow, cli: I.send, fb: I.star, bal: I.wallet };
+
+  // time hoje
+  let teamHtml = '';
+  if (rev || mgr) {
+    const tc = summary(teamDay);
+    const dn = donut(tc);
+    const rows = state.people.map((p) => ({ p, s: summary(teamDay.filter((t) => t.assigned_to === p.id)) })).filter((r) => r.s.total)
+      .sort((a, b) => b.s.total - a.s.total);
+    teamHtml = `<div class="section-title"><h2>Time hoje</h2><span>${tc.finalizada}/${tc.total} finalizadas</span></div>
+      <section class="card chart-card rise">${dn.html}</section>
+      <div class="list vg-team" style="margin-top:10px">${rows.map(({ p, s }, i) => `
+        <div class="person card rise" style="--i:${i}">${face(p, 36)}<span class="info"><b><span>${esc(p.name)}</span><span class="muted" style="font-size:12px">${s.finalizada}/${s.total}</span></b>
+          <div class="bar"><span class="f" style="width:${(s.finalizada / s.total) * 100}%"></span><span class="p" style="width:${(s.incompleta / s.total) * 100}%"></span><span class="n" style="width:${(s.nao_realizada / s.total) * 100}%"></span></div></span></div>`).join('') || '<p class="muted" style="font-size:13px">Sem demandas do time neste dia.</p>'}</div>`;
+    state._vgDonut = dn;
+  }
+  const goalsHtml = await goalsCard();
+
+  view().innerHTML = `${topBar(`${saudacao()},`, esc(firstName(state.me.name)))}
+    <div class="page">
+      ${alerts.length ? `<div class="vg-alerts rise">${alerts.map(([k, txt, go]) => `<button class="vg-alert a-${k}" data-go="${go}">${ALERT_IC[k]}<span>${txt}</span>${I.arrow}</button>`).join('')}</div>` : ''}
+      <div class="dash">
+        <div class="col-a">
+          ${weekStrip(d, week, 'vwk')}
+          <section class="hero rise" style="--i:2;margin-top:14px">
+            <div class="label"><b>${fmtDay(d)}</b><span>· suas demandas</span></div>
+            <div class="big"><span data-count="${c.finalizada}">0</span><small>/${c.total} finalizadas</small></div>
+            ${heroBar(c)}
+            ${seta}
+          </section>
+          <div class="section-title"><h2>Minhas demandas</h2><span>${c.pendente + c.em_alteracao ? `${c.pendente + c.em_alteracao} para marcar` : c.total ? 'Tudo marcado' : ''}</span></div>
+          <div class="list" id="list">${list.length ? list.map((t, i) => taskCard(t, { i })).join('') : emptyBox(d === today ? 'Nenhuma demanda para hoje.<br>Toque no <b class="red">+</b> para criar.' : 'Nenhuma demanda neste dia.')}</div>
+        </div>
+        <div class="col-b">
+          <div class="section-title"><h2>Agenda do dia</h2><button class="linkish" data-go="agenda">Ver agenda ${I.arrow}</button></div>
+          <section class="card vg-agenda rise">
+            ${datas.map((x) => `<div class="vg-ev k-data"><span class="t">${I.spark}</span><div><b>${esc(x.name)}</b><small>Data comemorativa · bom para pauta</small></div></div>`).join('')}
+            ${agenda.length ? agenda.map((a) => `<div class="vg-ev k-${a.kind}" ${a.task ? `data-task="${a.task}"` : ''} ${a.ev ? `data-ev="${a.ev}"` : ''}>
+              <span class="t">${a.t || '—'}</span>
+              <div><b>${esc(a.title)}</b><small>${a.kind === 'post' ? 'Post' : EV_KIND[a.kind] || 'Entrega'}${a.sub ? ` · ${esc(a.sub)}` : ''}</small></div>
+              ${a.meet ? `<a class="btn btn-white btn-sm" href="${esc(a.meet)}" target="_blank" rel="noopener">Entrar</a>` : ''}</div>`).join('')
+              : (datas.length ? '' : '<p class="muted" style="font-size:13px;padding:6px 2px">Nada marcado para este dia.</p>')}
+          </section>
+          ${goalsHtml}
+          ${teamHtml}
+        </div>
+      </div>
+    </div>`;
+  if (state._vgDonut) { state._vgDonut.bind(view()); state._vgDonut = null; }
+  bindCommon();
+  $('#vwk').onclick = (e) => { const b = e.target.closest('[data-d]'); if (b) { state.date = b.dataset.d; viewVisao(); } };
+  $('#list').onclick = (e) => { const b = e.target.closest('[data-id]'); if (b) taskSheet(list.find((t) => t.id === b.dataset.id)); };
+  view().querySelector('.vg-agenda').onclick = (e) => {
+    if (e.target.closest('a')) return;
+    const t = e.target.closest('[data-task]');
+    if (t) { const task = [...pipe, ...list].find((x) => x.id === t.dataset.task); if (task) taskSheet(task); }
+    const ev = e.target.closest('[data-ev]');
+    if (ev) { state.agendaFocus = ev.dataset.ev; state.tab = 'agenda'; state.render(); }
+  };
 }
 
 // =====================================================================

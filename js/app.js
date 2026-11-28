@@ -4,8 +4,9 @@ import { JEREMIAS_EVERY_MIN } from './config.js';
 import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, ROLES, sheetOpen, theme, feature, menuHidden, ico } from './ui.js';
 import { viewConfig } from './settings.js';
 import { mountJeremias, viewIA } from './jeremias.js';
+import { viewAgenda } from './agenda.js';
 import { newTaskSheet } from './tasks.js';
-import { viewHoje, viewPainel, viewFluxo, viewRanking, viewChat, viewEnergia, viewEquipe, viewPerfil, viewMais, viewRelatorios, viewSatisfacao } from './views.js';
+import { viewVisao, viewHoje, viewPainel, viewFluxo, viewRanking, viewChat, viewEnergia, viewEquipe, viewPerfil, viewMais, viewRelatorios, viewSatisfacao } from './views.js';
 import { viewSaldos, viewFinanceiro, loadLowBalances, lowBalancePopup, isAdsTeam } from './admin.js';
 
 const store = {
@@ -42,7 +43,7 @@ function startRealtime() {
   if (rtUnsub || !api.subscribeTasks) return;
   rtUnsub = api.subscribeTasks((type) => {
     if (type !== 'tasks') return;
-    if (!['hoje', 'painel', 'fluxo'].includes(state.tab)) return;
+    if (!['visao', 'fluxo', 'agenda'].includes(state.tab)) return;
     clearTimeout(rtTimer);
     rtTimer = setTimeout(() => {
       if (sheetOpen || document.querySelector('.rep-view, .onb, .jer-wrap') || document.body.classList.contains('is-dragging')) { rtPending = true; return; }
@@ -57,7 +58,7 @@ async function enter() {
   if (state.me.role === 'pendente' || state.me.active === false) { renderWaiting(); return; }
   await api.rollover().catch(() => {});
   [state.me, state.people, state.clients, state.settings] = await Promise.all([api.me(), api.profiles(), api.clients().catch(() => []), api.settings().catch(() => ({}))]);
-  state.tab = readTab() || 'hoje';
+  state.tab = readTab() || 'visao';
   render();
   setTimeout(maybeJeremias, 4000);
   startRealtime();
@@ -120,7 +121,7 @@ function renderWaiting() {
 function menuGroups() {
   const me = state.me, rev = isReviewer(), mgr = isManager(), adm = me.role === 'admin';
   const g = [
-    ['', [['hoje', 'Hoje', I.home], ['painel', 'Painel', I.chart], feature('ia_jeremias') && ['ia', 'Jeremias IA', I.spark]]],
+    ['', [['visao', 'Visão Geral', I.home], ['agenda', 'Agenda', I.calendar], feature('ia_jeremias') && ['ia', 'Jeremias IA', I.spark]]],
     ['Produção', [rev && ['fluxo', 'Kanban', I.flow], rev && ['relatorios', 'Relatórios', I.report], rev && ['satisfacao', 'Satisfação', I.star]]],
     ['Equipe', [feature('ranking') && ['ranking', 'Ranking', I.trophy], ['chat', 'Chat da equipe', I.chat], mgr && ['energia', 'Energia do time', I.bolt]]],
     ['Gestão', [isAdsTeam() && ['saldos', 'Saldos de anúncios', I.wallet], adm && ['financeiro', 'Financeiro', I.cash], mgr && ['equipe', 'Equipe e clientes', I.team]]]
@@ -210,7 +211,7 @@ async function render() {
   hideTip();
   const items = menuItems();
   const fourth = isReviewer() && !menuHidden('fluxo') ? ['fluxo', 'Fluxo', I.flow] : ['chat', 'Chat', I.chat];
-  const bottom = [['hoje', 'Hoje', I.home], ['painel', 'Painel', I.chart], ['nova', '', I.plus], fourth, ['mais', 'Mais', I.more]];
+  const bottom = [['visao', 'Início', I.home], ['agenda', 'Agenda', I.calendar], ['nova', '', I.plus], fourth, ['mais', 'Mais', I.more]];
   const inBottom = new Set(bottom.map((b) => b[0]));
   const moreGroups = [...menuGroups(), ['Conta', [['perfil', 'Meu perfil', ico('perfil', I.user)]]]]
     .map(([l, it]) => [l, it.filter(([k]) => !inBottom.has(k))]).filter(([, it]) => it.length);
@@ -247,12 +248,13 @@ async function render() {
   }));
   const views = {
     hoje: viewHoje, painel: viewPainel, fluxo: viewFluxo, ranking: viewRanking, chat: viewChat,
-    energia: viewEnergia, equipe: viewEquipe, perfil: viewPerfil, relatorios: viewRelatorios, satisfacao: viewSatisfacao, config: viewConfig, ia: viewIA, saldos: viewSaldos, financeiro: () => viewFinanceiro(), mais: () => viewMais(moreGroups)
+    energia: viewEnergia, equipe: viewEquipe, perfil: viewPerfil, relatorios: viewRelatorios, satisfacao: viewSatisfacao, config: viewConfig, ia: viewIA, visao: viewVisao, agenda: viewAgenda, saldos: viewSaldos, financeiro: () => viewFinanceiro(), mais: () => viewMais(moreGroups)
   };
   if (state.tab !== 'relatorios') state.relClient = null;
-  if ((state.tab === 'saldos' && !isAdsTeam()) || (state.tab === 'financeiro' && state.me.role !== 'admin')) state.tab = 'hoje';
-  if ((['fluxo', 'relatorios', 'satisfacao'].includes(state.tab) && !isReviewer()) || (['energia', 'equipe'].includes(state.tab) && !isManager())) state.tab = 'hoje';
-  if (!views[state.tab] || (state.tab !== 'mais' && state.tab !== 'perfil' && !menuItems().some(([k]) => k === state.tab))) state.tab = 'hoje';
+  if ((state.tab === 'saldos' && !isAdsTeam()) || (state.tab === 'financeiro' && state.me.role !== 'admin')) state.tab = 'visao';
+  if ((['fluxo', 'relatorios', 'satisfacao'].includes(state.tab) && !isReviewer()) || (['energia', 'equipe'].includes(state.tab) && !isManager())) state.tab = 'visao';
+  if (state.tab === 'hoje' || state.tab === 'painel') state.tab = 'visao';
+  if (!views[state.tab] || (state.tab !== 'mais' && state.tab !== 'perfil' && !menuItems().some(([k]) => k === state.tab))) state.tab = 'visao';
   saveTab();
   currentView = views[state.tab];
   try { await views[state.tab](); } catch (e) { toast(e.message); }

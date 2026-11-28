@@ -91,7 +91,7 @@ async function clientePage(id) {
         ${logo(c, 72)}
         <div class="info"><small>Cliente</small><h1>${esc(c.name)}</h1>
           <span class="muted">${c.ig_username || c.instagram ? '@' + esc(c.ig_username || c.instagram) : 'Instagram não vinculado'}${c.fb_page_name ? ` · ${esc(c.fb_page_name)}` : ''}</span></div>
-        <div class="cl-head-a">${c.drive_folder_url ? `<a class="btn btn-ghost btn-sm" href="${esc(c.drive_folder_url)}" target="_blank" rel="noopener">${google.logo} Pasta no Drive</a>` : isReviewer() ? `<button class="btn btn-ghost btn-sm" id="cl-drive">${google.logo} Criar pasta no Drive</button>` : ''}
+        <div class="cl-head-a"><button class="btn btn-ghost btn-sm" id="cl-drive">${google.logo} Acessar pasta no Drive</button>
         ${isManager() ? `<button class="btn btn-white btn-sm" id="cl-edit">${I.pencil} Editar</button>` : ''}</div>
       </header>
       <div class="cl-kpis">
@@ -139,12 +139,12 @@ async function clientePage(id) {
   drawBody();
   $('#cl-back').onclick = () => { state.clientId = null; viewClientes(); };
   $('#cl-tabs').onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; tab = b.dataset.t; view().querySelectorAll('#cl-tabs button').forEach((x) => x.classList.toggle('on', x === b)); drawBody(); };
-  const dv = $('#cl-drive');
-  if (dv) dv.onclick = () => {
-    if (!google.connected()) { if (confirm('Para criar a pasta, conecte sua conta Google. Conectar agora?')) google.connect(); return; }
-    busy(dv, async () => {
-      try { const r = await google.driveFolder(id); state.clients = await api.clients(); window.open(r.url, '_blank', 'noopener'); toast('Pasta criada no seu Drive.'); clientePage(id); } catch (er) { toast(er.message); }
-    });
+  $('#cl-drive').onclick = async () => {
+    if (c.drive_folder_url) return window.open(c.drive_folder_url, '_blank', 'noopener');
+    const url = prompt(`Cole o link da pasta do Drive de ${c.name}:\n(no Drive, abra a pasta → Compartilhar → Copiar link)`);
+    if (!url) return;
+    if (!/^https:\/\/(drive|docs)\.google\.com\//.test(url.trim())) return toast('Esse não parece um link do Google Drive.');
+    try { await api.updateClient(c.id, { drive_folder_url: url.trim() }); state.clients = await api.clients(); toast('Pasta vinculada.'); window.open(url.trim(), '_blank', 'noopener'); clientePage(id); } catch (er) { toast(er.message); }
   };
   const ed = $('#cl-edit'); if (ed) ed.onclick = () => clientSheet(c, async () => { state.clients = await api.clients(); clientePage(id); });
   $('#cl-body').onclick = async (e) => {

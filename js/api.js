@@ -601,7 +601,7 @@ function demoApi() {
     async automationEvents(id, since) { return wait(aEvents.filter((e) => e.automation_id === id && e.created_at >= since)); },
     async markSale(run, sold, value) { const r = aRuns.find((x) => x.id === run.id); Object.assign(r, { sold, sale_value: sold ? value : null }); if (sold) aEvents.push({ automation_id: r.automation_id, run_id: r.id, kind: 'venda', detail: String(value), created_at: new Date().toISOString() }); return wait(r); },
     async igSubscribe() { return wait({ ok: true }); },
-    async googleStatus() { return wait({ connected: sessionStorage.getItem('demo-google') === '1', email: 'voce@gmail.com' }); },
+    async googleStatus() { return wait({ connected: sessionStorage.getItem('demo-google') === '1', email: 'agencia@elevate.com' }); },
     async google(body) {
       if (body.action === 'start') { sessionStorage.setItem('demo-google', '1'); return { url: body.return_to + (body.return_to.includes('?') ? '&' : '?') + 'google=ok' }; }
       if (body.action === 'disconnect') { sessionStorage.removeItem('demo-google'); return { ok: true }; }

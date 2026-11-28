@@ -1,4 +1,4 @@
-// Integração com o Google por pessoa: Agenda com Google Meet e pastas do Drive para os clientes.
+// Integração com UMA conta Google da agência (o admin conecta uma vez): Agenda com Google Meet para todos.
 // O Google não deixa abrir o Meet dentro de outro site: a reunião abre numa aba nova, com o link criado pelo CRM.
 import { api } from './api.js';
 import { I, state, esc, toast } from './ui.js';
@@ -29,8 +29,8 @@ export const google = {
     } catch (e) { toast(e.message); }
   },
   async disconnect() {
-    if (!confirm('Desconectar sua conta Google do CRM?')) return;
-    try { await api.google({ action: 'disconnect' }); this.status = { connected: false }; toast('Conta Google desconectada.'); state.render(); } catch (e) { toast(e.message); }
+    if (!confirm('Desconectar o Google da agência? Ninguém conseguirá criar reuniões com Meet até conectar de novo.')) return;
+    try { await api.google({ action: 'disconnect' }); this.status = { connected: false }; toast('Google da agência desconectado.'); state.render(); } catch (e) { toast(e.message); }
   },
   async createMeeting(ev) {
     const r = await api.google({ action: 'meet', event: { title: ev.title, description: ev.description, location: ev.location, starts_at: ev.starts_at, ends_at: ev.ends_at, all_day: ev.all_day, attendees: ev.attendees } });
@@ -39,11 +39,13 @@ export const google = {
   async driveFolder(clientId) { return api.google({ action: 'drive_folder', client_id: clientId }); },
   connectCard() {
     const on = this.connected();
-    return `<section class="card ag-google rise"><h3>${GLOGO} Google Agenda, Meet e Drive</h3>
-      ${on ? `<p class="muted">Conectado como <b style="color:var(--white)">${esc(this.status.email || 'sua conta')}</b>. Ao criar um compromisso, marque "Criar Google Meet" para gerar o link e salvar no seu Google Agenda.</p>
-        <button class="btn btn-ghost btn-sm" data-g="off" style="width:100%;margin-top:10px">Desconectar</button>`
-      : `<p class="muted">Conecte sua conta Google para criar reuniões com Meet direto daqui e criar as pastas dos clientes no Drive.</p>
-        <button class="btn btn-white btn-sm" data-g="on" style="width:100%;margin-top:10px">${GLOGO} Conectar minha conta Google</button>`}</section>`;
+    const adm = state.me?.role === 'admin';
+    return `<section class="card ag-google rise"><h3>${GLOGO} Google Agenda e Meet da agência</h3>
+      ${on ? `<p class="muted">Conectado em <b style="color:var(--white)">${esc(this.status.email || 'conta da agência')}</b>. Ao criar um compromisso, marque "Criar Google Meet": o link é gerado e todos os participantes recebem o convite.</p>
+        ${adm ? '<button class="btn btn-ghost btn-sm" data-g="off" style="width:100%;margin-top:10px">Desconectar</button>' : ''}`
+      : adm ? `<p class="muted">Conecte a conta Google da agência uma vez. Todos da equipe passam a criar reuniões com Meet direto daqui.</p>
+        <button class="btn btn-white btn-sm" data-g="on" style="width:100%;margin-top:10px">${GLOGO} Conectar Google da agência</button>`
+      : '<p class="muted">O administrador ainda não conectou o Google da agência. Enquanto isso, cole o link da reunião no compromisso.</p>'}</section>`;
   },
   bindConnect(root) {
     root.querySelectorAll('[data-g]').forEach((b) => { b.onclick = () => (b.dataset.g === 'on' ? google.connect() : google.disconnect()); });

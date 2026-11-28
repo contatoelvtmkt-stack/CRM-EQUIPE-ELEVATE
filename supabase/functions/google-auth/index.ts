@@ -1,5 +1,5 @@
 // Supabase Edge Function: google-auth
-// Conecta a conta Google de cada pessoa do CRM (Agenda com Google Meet e Drive).
+// Conecta UMA conta Google da agência (o administrador conecta uma vez) para todos: Agenda com Google Meet e Drive.
 //   CRM:    POST { action: 'start', return_to }           → { url }   (abre o login do Google)
 //   Google: GET  ?code=…&state=…                           → salva o acesso e volta para o CRM
 //   CRM:    POST { action: 'meet', event }                 → { meet_url, event_id, html_link }
@@ -13,8 +13,10 @@
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ||
   (() => { try { return JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default ?? ''; } catch { return ''; } })();
-const CID = Deno.env.get('GOOGLE_CLIENT_ID') ?? '';
-const CSECRET = Deno.env.get('GOOGLE_CLIENT_SECRET') ?? '';
+// .trim() e sem aspas: um espaço ou aspas copiados junto geram o erro 401 invalid_client do Google
+const clean = (v?: string) => (v ?? '').trim().replace(/^["']|["']$/g, '');
+const CID = clean(Deno.env.get('GOOGLE_CLIENT_ID'));
+const CSECRET = clean(Deno.env.get('GOOGLE_CLIENT_SECRET'));
 const REDIRECT = `${URL_}/functions/v1/google-auth`;
 const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/drive.file'];
 // só volta para endereços do próprio CRM
@@ -66,16 +68,16 @@ async function readState(s: string): Promise<Obj | null> {
 }
 
 // ---------- Google ----------
-async function accessToken(userId: string) {
-  const [row] = await db(`google_tokens?user_id=eq.${userId}&select=refresh_token`);
-  if (!row) throw new Error('Conecte sua conta Google primeiro (Agenda → Conectar Google).');
+async function accessToken() {
+  const [row] = await db('google_agency?id=eq.1&select=refresh_token');
+  if (!row) throw new Error('O Google da agência ainda não foi conectado. O administrador conecta em Agenda → Conectar Google.');
   const r = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: CID, client_secret: CSECRET, refresh_token: row.refresh_token, grant_type: 'refresh_token' })
   });
   const d = await r.json();
   if (!r.ok) {
-    if (d.error === 'invalid_grant') { await db(`google_tokens?user_id=eq.${userId}`, { method: 'DELETE' }); throw new Error('O acesso ao Google expirou. Conecte de novo na Agenda.'); }
+    if (d.error === 'invalid_grant') { await db('google_agency?id=eq.1', { method: 'DELETE' }); throw new Error('O acesso ao Google expirou. O administrador precisa conectar de novo na Agenda.'); }
     throw new Error(d.error_description || d.error || 'Erro no Google');
   }
   return d.access_token as string;
@@ -102,12 +104,12 @@ async function callback(url: URL) {
   try { email = JSON.parse(fromB64u(String(d.id_token).split('.')[1])).email ?? ''; } catch { /* sem e-mail */ }
   if (!d.refresh_token) {
     // já autorizado antes: mantém o token salvo
-    const [old] = await db(`google_tokens?user_id=eq.${st.u}&select=user_id`);
+    const [old] = await db('google_agency?id=eq.1&select=id');
     if (!old) return back('google=sem_permissao');
-    await db(`google_tokens?user_id=eq.${st.u}`, { method: 'PATCH', body: JSON.stringify({ email, scope: d.scope ?? '' }) });
+    await db('google_agency?id=eq.1', { method: 'PATCH', body: JSON.stringify({ email, scope: d.scope ?? '' }) });
     return back('google=ok');
   }
-  await db('google_tokens', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ user_id: st.u, email, refresh_token: d.refresh_token, scope: d.scope ?? '', connected_at: new Date().toISOString() }) });
+  await db('google_agency', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ id: 1, email, refresh_token: d.refresh_token, scope: d.scope ?? '', connected_by: st.u, connected_at: new Date().toISOString() }) });
   return back('google=ok');
 }
 
@@ -123,6 +125,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
 
     if (body.action === 'start') {
+      if (me.role !== 'admin') return json({ error: 'Só o administrador conecta o Google da agência.' }, 403);
       const r = String(body.return_to || '');
       if (!ALLOWED.some((re) => re.test(r))) return json({ error: 'Endereço de retorno não permitido.' }, 400);
       const state = await signState({ u: me.id, r, t: Date.now() });
@@ -130,14 +133,15 @@ Deno.serve(async (req) => {
       return json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${q}` });
     }
     if (body.action === 'disconnect') {
-      const [row] = await db(`google_tokens?user_id=eq.${me.id}&select=refresh_token`);
+      if (me.role !== 'admin') return json({ error: 'Só o administrador desconecta o Google da agência.' }, 403);
+      const [row] = await db('google_agency?id=eq.1&select=refresh_token');
       if (row) await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(row.refresh_token)}`, { method: 'POST' }).catch(() => {});
-      await db(`google_tokens?user_id=eq.${me.id}`, { method: 'DELETE' });
+      await db('google_agency?id=eq.1', { method: 'DELETE' });
       return json({ ok: true });
     }
     if (body.action === 'meet') {
       const ev = body.event ?? {};
-      const token = await accessToken(me.id);
+      const token = await accessToken();
       const ids: string[] = Array.isArray(ev.attendees) ? ev.attendees : [];
       const people = ids.length ? await db(`profiles?id=in.(${ids.map(encodeURIComponent).join(',')})&select=email`) : [];
       const created = await g(token, 'https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all', {
@@ -159,7 +163,7 @@ Deno.serve(async (req) => {
       const [c] = await db(`clients?id=eq.${encodeURIComponent(body.client_id)}&select=id,name,drive_folder_id,drive_folder_url`);
       if (!c) return json({ error: 'Cliente não encontrado.' }, 404);
       if (c.drive_folder_url) return json({ url: c.drive_folder_url, id: c.drive_folder_id });
-      const token = await accessToken(me.id);
+      const token = await accessToken();
       const f = await g(token, 'https://www.googleapis.com/drive/v3/files?fields=id,webViewLink', {
         method: 'POST', body: JSON.stringify({ name: `Elevate · ${c.name}`, mimeType: 'application/vnd.google-apps.folder' })
       });

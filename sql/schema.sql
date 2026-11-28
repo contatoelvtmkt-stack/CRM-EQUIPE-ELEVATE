@@ -523,15 +523,28 @@ create table if not exists public.google_tokens (
 );
 alter table public.clients add column if not exists drive_folder_id text;
 alter table public.clients add column if not exists drive_folder_url text;
+-- uma conta Google da agência para todos (o admin conecta uma vez)
+create table if not exists public.google_agency (
+  id            int primary key default 1 check (id = 1),
+  email         text,
+  refresh_token text not null,
+  scope         text not null default '',
+  connected_by  uuid references public.profiles(id) on delete set null,
+  connected_at  timestamptz not null default now()
+);
+drop function if exists public.google_status();
 create or replace function public.google_status() returns json
 language sql stable security definer set search_path = public as $$
-  select json_build_object('connected', exists (select 1 from public.google_tokens where user_id = auth.uid()),
-                           'email', (select email from public.google_tokens where user_id = auth.uid()))
+  select json_build_object('connected', exists (select 1 from public.google_agency where id = 1),
+                           'email', (select email from public.google_agency where id = 1))
+  where public.is_member()
 $$;
 create or replace function public.google_disconnect() returns void
-language sql security definer set search_path = public as $$
-  delete from public.google_tokens where user_id = auth.uid()
-$$;
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Só o administrador desconecta o Google da agência'; end if;
+  delete from public.google_agency where id = 1;
+end $$;
 
 -- ---------- Onboarding: modelos, formulários com link temporário e checklists ----------
 create table if not exists public.onboarding_templates (
@@ -1080,6 +1093,7 @@ alter table public.onboarding_templates  enable row level security;
 alter table public.onboarding_forms      enable row level security;
 alter table public.onboarding_checklists enable row level security;
 alter table public.google_tokens    enable row level security;
+alter table public.google_agency    enable row level security;
 alter table public.automations      enable row level security;
 alter table public.automation_runs  enable row level security;
 alter table public.automation_events enable row level security;
@@ -1281,6 +1295,7 @@ grant select, update on public.automation_runs to authenticated;
 grant select, insert on public.automation_events to authenticated;
 grant execute on function public.google_disconnect() to authenticated;
 revoke all on public.google_tokens from anon, authenticated;
+revoke all on public.google_agency from anon, authenticated;
 grant execute on function public.get_onboarding(text) to anon, authenticated;
 grant execute on function public.save_onboarding(text, jsonb, int, boolean, text) to anon, authenticated;
 grant execute on function public.onboarding_token_ok(text) to anon, authenticated;

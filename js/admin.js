@@ -56,6 +56,7 @@ export async function clientSheet(c, onDone, openLinks) {
         <div class="color-row"><input type="color" id="cl-color" value="${clientColor(c) || '#cc0000'}">
           <button type="button" class="btn btn-ghost btn-sm" id="cl-auto">${c.logo_url ? 'Usar cor da foto' : 'Cor automática'}</button>
           <span class="muted" id="cl-cinfo" style="font-size:12px">${c.color ? '' : 'automática'}</span></div></div>
+      <div class="field"><label for="cl-drive-url">Link da pasta no Google Drive</label><input class="input" id="cl-drive-url" type="url" value="${esc(c.drive_folder_url || '')}" placeholder="https://drive.google.com/drive/folders/…"></div>
       <div class="field"><label for="cl-notes">Observações</label><textarea class="input" id="cl-notes" rows="3" maxlength="2000" placeholder="Contatos, preferências, combinados…">${esc(c.notes || '')}</textarea></div>
       ${isAdmin() ? `
       <fieldset class="pub-form"><legend>${I.cash} Plano <small>(só o administrador vê)</small></legend>
@@ -110,7 +111,9 @@ export async function clientSheet(c, onDone, openLinks) {
       if (!name) return ($('#cl-err', root).textContent = 'Informe o nome.');
       busy(e.submitter || e.target.querySelector('[type=submit]'), async () => {
         try {
-          await api.updateClient(c.id, { name, notes: $('#cl-notes', root).value.trim(), color });
+          const drive = $('#cl-drive-url', root).value.trim();
+          if (drive && !/^https:\/\/(drive|docs)\.google\.com\//.test(drive)) { toast('O link da pasta precisa ser do Google Drive.'); return; }
+          await api.updateClient(c.id, { name, notes: $('#cl-notes', root).value.trim(), color, drive_folder_url: drive || null });
           if (isAdmin()) {
             const val = Number(($('#cl-pv', root)?.value || '0').replace(/\./g, '').replace(',', '.')) || 0;
             await api.savePlan(c.id, {

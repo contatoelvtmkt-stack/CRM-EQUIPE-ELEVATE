@@ -181,7 +181,7 @@ export function eventSheet(e = {}) {
       <div class="field"><label for="ev-l">Local</label><input class="input" id="ev-l" name="location" maxlength="200" value="${esc(e.location || '')}" placeholder="Endereço ou deixe vazio para online"></div>
       <div class="field"><label for="ev-m">Link da reunião</label>
         <div class="ev-meet"><input class="input" id="ev-m" name="meet_url" type="url" value="${esc(e.meet_url || '')}" placeholder="https://meet.google.com/…">
-        ${gOn ? `<label class="ag-ck"><input type="checkbox" id="ev-gm" ${!editing && !e.meet_url ? 'checked' : ''}> Criar Google Meet e salvar no meu Google Agenda</label>` : '<small class="muted">Conecte sua conta Google na Agenda para criar o Meet automaticamente.</small>'}</div></div>
+        ${gOn ? `<label class="ag-ck"><input type="checkbox" id="ev-gm" ${!editing && !e.meet_url ? 'checked' : ''}> Criar Google Meet e convidar os participantes</label>` : '<small class="muted">Quando o administrador conectar o Google da agência, o Meet é criado automaticamente.</small>'}</div></div>
       <div class="field"><label for="ev-ds">Descrição</label><textarea class="input" id="ev-ds" name="description" maxlength="4000">${esc(e.description || '')}</textarea></div>
       <label class="ag-ck" style="margin-bottom:14px"><input type="checkbox" id="ev-pv" ${e.private ? 'checked' : ''}> Privado (só você e os participantes veem)</label>
       </fieldset>

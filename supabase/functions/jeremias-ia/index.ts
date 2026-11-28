@@ -12,7 +12,26 @@ const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ||
 const GEMINI = (Deno.env.get('GEMINI_API_KEY') ?? '').trim();
 const GROQ = (Deno.env.get('GROQ_API_KEY') ?? '').trim();
 // do mais rápido para o mais completo; se um estiver sobrecarregado (503) ou no limite (429), tenta o próximo
-const MODELS = [...new Set([Deno.env.get('GEMINI_MODEL'), 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'].filter(Boolean))] as string[];
+const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
+// descobre os modelos "flash" disponíveis para a chave (os nomes mudam com o tempo)
+let modelCache: { t: number; v: string[] } | null = null;
+async function geminiModels(): Promise<string[]> {
+  if (modelCache && Date.now() - modelCache.t < 6 * 3600e3) return modelCache.v;
+  let found: string[] = [];
+  try {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': GEMINI } });
+    const d = await r.json();
+    const ver = (n: string) => Number((n.match(/(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+    found = (d.models || [])
+      .filter((m: Obj) => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map((m: Obj) => String(m.name).replace(/^models\//, ''))
+      .filter((n: string) => /flash/.test(n) && !/image|tts|audio|live|thinking|exp|preview|embedding|8b/.test(n))
+      .sort((a: string, b: string) => (/lite/.test(a) ? 1 : 0) - (/lite/.test(b) ? 1 : 0) || ver(b) - ver(a));
+  } catch { /* usa a lista fixa */ }
+  const v = [...new Set([Deno.env.get('GEMINI_MODEL'), ...found.slice(0, 4), ...FALLBACK_MODELS].filter(Boolean))] as string[];
+  modelCache = { t: Date.now(), v };
+  return v;
+}
 const DAILY_LIMIT = Number(Deno.env.get('JEREMIAS_LIMITE_DIA') ?? 80); // mensagens por pessoa por dia
 
 const cors = {
@@ -174,9 +193,9 @@ async function gemini(system: string, history: Obj[]) {
     } catch { return { r: { ok: false, status: 504 } as Response, d: { error: { message: 'demorou mais de 40s' } } as Obj }; } finally { clearTimeout(timer); }
   };
   const errs: string[] = [];
-  for (const model of GEMINI ? MODELS : []) {
+  for (const model of GEMINI ? await geminiModels() : []) {
     let { r, d } = await call(model, true);
-    if (!r.ok && r.status === 400 && /thinking/i.test(d.error?.message || '')) ({ r, d } = await call(model, false));
+    if (!r.ok && r.status === 400 && !/API key/i.test(d.error?.message || '')) ({ r, d } = await call(model, false)); // alguns modelos não aceitam a opção de "pensar"
     if (r.status === 503) { await new Promise((ok) => setTimeout(ok, 1200)); ({ r, d } = await call(model, true)); }
     if (r.ok) {
       const text = (d.candidates?.[0]?.content?.parts ?? []).filter((p: Obj) => !p.thought).map((p: Obj) => p.text ?? '').join('').trim();
@@ -187,6 +206,7 @@ async function gemini(system: string, history: Obj[]) {
     const msg = String(d.error?.message || '').split('\n')[0].slice(0, 160);
     if (r.status === 400 && /API key/i.test(msg)) throw new Error('A chave do Gemini (GEMINI_API_KEY) é inválida. Gere outra em aistudio.google.com.');
     errs.push(`${model}: ${r.status}${msg ? ' ' + msg : ''}`);
+    if (r.status === 404) modelCache = null;
   }
   // reserva gratuita: Groq (só texto), se a chave estiver configurada
   if (GROQ) {
@@ -197,18 +217,30 @@ async function gemini(system: string, history: Obj[]) {
   throw new Error(`${quota ? 'O limite gratuito do Gemini acabou por agora.' : 'O Gemini não respondeu.'}${GROQ ? '' : ' Dica: configure a chave grátis do Groq (GROQ_API_KEY) como reserva.'} Detalhes: ${errs.join(' | ')}`);
 }
 
+let groqModel = '';
+async function groqPick() {
+  if (groqModel) return groqModel;
+  const env = Deno.env.get('GROQ_MODEL'); if (env) return (groqModel = env);
+  const r = await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${GROQ}` } });
+  const d = await r.json().catch(() => ({}));
+  const ids: string[] = (d.data || []).filter((m: Obj) => m.active !== false).map((m: Obj) => String(m.id)).filter((id: string) => !/whisper|tts|guard|embed|compound|vision|distil/i.test(id));
+  const pref = [/gpt-oss-120b/, /llama-4-maverick/, /llama-?3\.3-70b/, /qwen/, /llama-4-scout/, /gpt-oss-20b/, /llama/];
+  for (const re of pref) { const f = ids.find((id) => re.test(id)); if (f) return (groqModel = f); }
+  if (ids[0]) return (groqModel = ids[0]);
+  throw new Error('nenhum modelo de texto disponível na conta do Groq');
+}
 async function groq(system: string, history: Obj[]) {
   const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 30000);
   try {
     const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${GROQ}` },
       body: JSON.stringify({
-        model: Deno.env.get('GROQ_MODEL') || 'llama-3.3-70b-versatile', temperature: 0.7, max_tokens: 2048,
+        model: await groqPick(), temperature: 0.7, max_tokens: 2048,
         messages: [{ role: 'system', content: system.slice(0, 24000) }, ...history.slice(-12).map((m) => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.parts?.length ? `${m.content}\n\n(Obs.: há anexo de imagem/vídeo que este modelo de reserva não consegue ver.)` : m.content }))]
       })
     });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(`${r.status} ${String(d.error?.message || '').slice(0, 120)}`);
+    if (!r.ok) { if (r.status === 404) groqModel = ''; throw new Error(`${r.status} ${String(d.error?.message || '').slice(0, 120)}`); }
     const text = String(d.choices?.[0]?.message?.content || '').trim();
     if (!text) throw new Error('resposta vazia');
     return text;

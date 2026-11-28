@@ -1,7 +1,7 @@
 import { api, todayBR } from './api.js';
 import {
   I, PRIOS, STATUS, STAGE, ROLES, FORMATS, state, isManager, isReviewer, person, clientName, $, esc, firstName,
-  fmtShort, fmtPost, toLocalInput, fromLocalInput, isLate, ago, face, toast, openSheet, busy, clientColor, hhmm
+  fmtShort, fmtPost, toLocalInput, fromLocalInput, isLate, ago, face, toast, openSheet, busy, clientColor, hhmm, feature
 } from './ui.js';
 
 const clientOf = (id) => state.clients.find((c) => c.id === id) || null;
@@ -188,7 +188,7 @@ export function taskSheet(t, onDone) {
       ${t.caption ? `<p class="pub-cap">${esc(t.caption)}</p>` : ''}
       <div class="err" id="sc-err"></div>
       <div class="actions" style="margin-top:10px">
-        ${cli?.ig_user_id && t.publish_status !== 'publicando' ? `<button class="btn btn-red" id="pubnow">${t.publish_status === 'erro' ? 'Tentar publicar de novo' : 'Publicar agora'} ${I.arrow}</button>` : ''}
+        ${feature('publicacao_auto') && cli?.ig_user_id && t.publish_status !== 'publicando' ? `<button class="btn btn-red" id="pubnow">${t.publish_status === 'erro' ? 'Tentar publicar de novo' : 'Publicar agora'} ${I.arrow}</button>` : ''}
         <button class="btn ${cli?.ig_user_id ? 'btn-ghost' : 'btn-red'}" id="posted">Marcar como postado manualmente</button>
         <button class="btn btn-ghost" id="unsched">Editar agendamento</button>
       </div>

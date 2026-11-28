@@ -178,6 +178,24 @@ language sql stable as $$ select (now() at time zone 'America/Sao_Paulo')::date 
 create or replace function public.bypass() returns boolean
 language sql stable as $$ select coalesce(current_setting('app.bypass', true), '') = 'on' $$;
 
+-- ---------- Configurações da plataforma (só o admin altera) ----------------
+create table if not exists public.app_settings (
+  id         int primary key default 1 check (id = 1),
+  data       jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  updated_by uuid
+);
+insert into public.app_settings (id) values (1) on conflict (id) do nothing;
+
+-- quais funções têm uma permissão (o admin sempre tem todas)
+create or replace function public.perm_roles(p_key text, p_default text[]) returns text[]
+language sql stable security definer set search_path = public as $$
+  select coalesce(
+    (select array(select jsonb_array_elements_text(data->'perms'->p_key)) from public.app_settings
+      where id = 1 and jsonb_typeof(data->'perms'->p_key) = 'array'),
+    p_default)
+$$;
+
 create or replace function public.my_role() returns text
 language sql stable security definer set search_path = public as $$
   select role from public.profiles where id = auth.uid() and active and removed_at is null
@@ -185,7 +203,7 @@ $$;
 
 create or replace function public.is_manager() returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce(public.my_role() in ('admin','gestora'), false)
+  select coalesce(public.my_role() = 'admin' or public.my_role() = any(public.perm_roles('manager', array['admin','gestora'])), false)
 $$;
 
 create or replace function public.is_admin() returns boolean
@@ -196,13 +214,13 @@ $$;
 -- quem acompanha os saldos das contas de anúncios
 create or replace function public.is_ads_team() returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce(public.my_role() in ('admin','trafego'), false)
+  select coalesce(public.my_role() = 'admin' or public.my_role() = any(public.perm_roles('ads', array['admin','trafego'])), false)
 $$;
 
 -- quem enxerga e move o fluxo de conteúdo
 create or replace function public.is_reviewer() returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce(public.my_role() in ('admin','gestora','social_media'), false)
+  select coalesce(public.my_role() = 'admin' or public.my_role() = any(public.perm_roles('reviewer', array['admin','gestora','social_media'])), false)
 $$;
 
 create or replace function public.is_member() returns boolean
@@ -423,7 +441,26 @@ create or replace function public.set_member(p_id uuid, p_name text, p_role text
 returns void language plpgsql security definer set search_path = public as $$
 begin
   if not public.is_manager() then raise exception 'Sem permissão'; end if;
+  -- só o administrador cria outro administrador ou mexe em um administrador
+  if not public.is_admin() and (p_role = 'admin' or (select role from public.profiles where id = p_id) = 'admin') then
+    raise exception 'Só o administrador pode alterar administradores';
+  end if;
+  if p_id = auth.uid() and p_role <> 'admin' and public.is_admin()
+     and (select count(*) from public.profiles where role = 'admin' and active and removed_at is null) <= 1 then
+    raise exception 'Você é o único administrador. Defina outro administrador antes de trocar sua função.';
+  end if;
   update public.profiles set name = p_name, role = p_role where id = p_id;
+end $$;
+
+-- salvar as configurações (só o admin)
+create or replace function public.save_settings(p_data jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare d jsonb;
+begin
+  if not public.is_admin() then raise exception 'Só o administrador altera as configurações'; end if;
+  if jsonb_typeof(p_data) <> 'object' then raise exception 'Configuração inválida'; end if;
+  update public.app_settings set data = p_data, updated_at = now(), updated_by = auth.uid() where id = 1 returning data into d;
+  return d;
 end $$;
 
 
@@ -815,6 +852,7 @@ alter table public.clients          enable row level security;
 alter table public.task_attachments enable row level security;
 alter table public.pulses           enable row level security;
 alter table public.messages         enable row level security;
+alter table public.app_settings     enable row level security;
 
 drop policy if exists "perfis visiveis" on public.profiles;
 create policy "perfis visiveis" on public.profiles for select to authenticated
@@ -915,6 +953,8 @@ drop policy if exists "ver energia" on public.pulses;
 create policy "ver energia" on public.pulses for select to authenticated
   using (public.is_manager() or user_id = auth.uid());
 
+drop policy if exists "ler configuracoes" on public.app_settings;
+create policy "ler configuracoes" on public.app_settings for select to authenticated using (public.is_member());
 drop policy if exists "ler chat" on public.messages;
 create policy "ler chat" on public.messages for select to authenticated using (public.is_member());
 drop policy if exists "escrever chat" on public.messages;
@@ -932,6 +972,8 @@ grant select, insert on public.pulses to authenticated;
 grant select on public.star_days, public.pipeline to authenticated;
 grant execute on function public.daily_rollover() to authenticated;
 grant execute on function public.set_member(uuid, text, text) to authenticated;
+grant select on public.app_settings to authenticated;
+grant execute on function public.save_settings(jsonb) to authenticated;
 grant execute on function public.review_task(uuid, text, text, text) to authenticated;
 grant execute on function public.confirm_schedule(uuid, timestamptz, text, text) to authenticated;
 grant execute on function public.unconfirm_schedule(uuid) to authenticated;

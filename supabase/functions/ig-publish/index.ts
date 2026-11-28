@@ -158,6 +158,9 @@ Deno.serve(async (req) => {
 async function run() {
   if (!META) return json({ error: 'O token da Meta (META_TOKEN) ainda não foi salvo nos Secrets das Edge Functions.' }, 500);
   if (!URL_ || !KEY) return json({ error: 'A função não encontrou SUPABASE_URL ou a chave de serviço (SUPABASE_SERVICE_ROLE_KEY).' }, 500);
+  // o administrador pode desligar a publicação automática em Configurações → Recursos
+  const cfg: { data?: { features?: { publicacao_auto?: boolean } } }[] = await db('app_settings?select=data&id=eq.1').catch(() => []);
+  if (cfg[0]?.data?.features?.publicacao_auto === false) return json({ ok: true, publicados: [], aviso: 'Publicação automática desligada nas Configurações.' });
   const until = new Date(Date.now() + 60_000).toISOString();
   const due: Record<string, string>[] = await db(
     `pipeline?select=*&stage=eq.agendamento&scheduled_at=not.is.null&publish_status=in.(fila,processando)&post_at=lte.${encodeURIComponent(until)}&order=post_at&limit=20`

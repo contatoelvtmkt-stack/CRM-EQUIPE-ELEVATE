@@ -1,7 +1,8 @@
 import { api, todayBR } from './api.js';
 import { JEREMIAS_SVG, TURTLE_SVG } from './avatars.js';
 import { JEREMIAS_EVERY_MIN } from './config.js';
-import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, ROLES, sheetOpen, theme } from './ui.js';
+import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, ROLES, sheetOpen, theme, feature, menuHidden } from './ui.js';
+import { viewConfig } from './settings.js';
 import { newTaskSheet } from './tasks.js';
 import { viewHoje, viewPainel, viewFluxo, viewRanking, viewChat, viewEnergia, viewEquipe, viewPerfil, viewMais, viewRelatorios, viewSatisfacao } from './views.js';
 import { viewSaldos, viewFinanceiro, loadLowBalances, lowBalancePopup, isAdsTeam } from './admin.js';
@@ -54,13 +55,13 @@ async function enter() {
   try { state.me = await api.me(); } catch (e) { renderLogin(e.message); return; }
   if (state.me.role === 'pendente' || state.me.active === false) { renderWaiting(); return; }
   await api.rollover().catch(() => {});
-  [state.me, state.people, state.clients] = await Promise.all([api.me(), api.profiles(), api.clients().catch(() => [])]);
+  [state.me, state.people, state.clients, state.settings] = await Promise.all([api.me(), api.profiles(), api.clients().catch(() => []), api.settings().catch(() => ({}))]);
   state.tab = readTab() || 'hoje';
   render();
   setTimeout(maybeJeremias, 4000);
   startRealtime();
   // saldo baixo nas contas de anúncios (admin e gestor de tráfego)
-  if (isAdsTeam()) loadLowBalances().then(() => { updateBadges(); lowBalancePopup((tab) => { state.tab = tab; render(); }); });
+  if (isAdsTeam()) loadLowBalances().then(() => { updateBadges(); if (feature('alerta_saldo')) lowBalancePopup((tab) => { state.tab = tab; render(); }); });
 }
 
 // ---------------------------------------------------------------------
@@ -119,10 +120,11 @@ function menuGroups() {
   const g = [
     ['', [['hoje', 'Hoje', I.home], ['painel', 'Painel', I.chart]]],
     ['Produção', [rev && ['fluxo', 'Kanban', I.flow], rev && ['relatorios', 'Relatórios', I.report], rev && ['satisfacao', 'Satisfação', I.star]]],
-    ['Equipe', [['ranking', 'Ranking', I.trophy], ['chat', 'Chat da equipe', I.chat], mgr && ['energia', 'Energia do time', I.bolt]]],
+    ['Equipe', [feature('ranking') && ['ranking', 'Ranking', I.trophy], ['chat', 'Chat da equipe', I.chat], mgr && ['energia', 'Energia do time', I.bolt]]],
     ['Gestão', [isAdsTeam() && ['saldos', 'Saldos de anúncios', I.wallet], adm && ['financeiro', 'Financeiro', I.cash], mgr && ['equipe', 'Equipe e clientes', I.team]]]
   ];
-  return g.map(([l, it]) => [l, it.filter(Boolean)]).filter(([, it]) => it.length);
+  if (adm) g[3][1].push(['config', 'Configurações', I.gear]);
+  return g.map(([l, it]) => [l, it.filter((x) => x && !menuHidden(x[0]))]).filter(([, it]) => it.length);
 }
 function menuItems() { return [...menuGroups().flatMap(([, it]) => it), ['perfil', 'Perfil', I.user]]; }
 
@@ -205,17 +207,17 @@ async function render() {
   if (!state.me) return;
   hideTip();
   const items = menuItems();
-  const fourth = isReviewer() ? ['fluxo', 'Fluxo', I.flow] : ['chat', 'Chat', I.chat];
+  const fourth = isReviewer() && !menuHidden('fluxo') ? ['fluxo', 'Fluxo', I.flow] : ['chat', 'Chat', I.chat];
   const bottom = [['hoje', 'Hoje', I.home], ['painel', 'Painel', I.chart], ['nova', '', I.plus], fourth, ['mais', 'Mais', I.more]];
   const inBottom = new Set(bottom.map((b) => b[0]));
-  const moreGroups = [...menuGroups(), ['Conta', [['perfil', 'Meu perfil', I.user], ...(state.me.role === 'admin' ? [['config', 'Configurações', I.gear]] : [])]]]
+  const moreGroups = [...menuGroups(), ['Conta', [['perfil', 'Meu perfil', I.user]]]]
     .map(([l, it]) => [l, it.filter(([k]) => !inBottom.has(k))]).filter(([, it]) => it.length);
   const onMore = state.tab === 'mais' || (!inBottom.has(state.tab));
 
   $('#app').className = 'app shell';
   $('#app').innerHTML = `
     <aside class="side">
-      <img class="logo" src="assets/img/logo.svg" alt="Elevate">
+      ${state.settings?.company?.logo_url ? `<img class="logo logo-co" src="${esc(state.settings.company.logo_url)}" alt="${esc(state.settings.company.name || 'Logo')}">` : '<img class="logo" src="assets/img/logo.svg" alt="Elevate">'}
       <button class="btn btn-red new" data-tab="nova">${I.plus} Nova tarefa</button>
       <nav aria-label="Menu principal">
         ${menuGroups().map(([l, it]) => `${l ? `<div class="lbl">${l}</div>` : ''}${it.map(([k, lb, ic]) => `<button data-tab="${k}" class="${state.tab === k ? 'on' : ''}">${ic}<span>${lb}</span></button>`).join('')}`).join('')}
@@ -238,12 +240,12 @@ async function render() {
   }));
   const views = {
     hoje: viewHoje, painel: viewPainel, fluxo: viewFluxo, ranking: viewRanking, chat: viewChat,
-    energia: viewEnergia, equipe: viewEquipe, perfil: viewPerfil, relatorios: viewRelatorios, satisfacao: viewSatisfacao, saldos: viewSaldos, financeiro: () => viewFinanceiro(), mais: () => viewMais(moreGroups)
+    energia: viewEnergia, equipe: viewEquipe, perfil: viewPerfil, relatorios: viewRelatorios, satisfacao: viewSatisfacao, config: viewConfig, saldos: viewSaldos, financeiro: () => viewFinanceiro(), mais: () => viewMais(moreGroups)
   };
   if (state.tab !== 'relatorios') state.relClient = null;
   if ((state.tab === 'saldos' && !isAdsTeam()) || (state.tab === 'financeiro' && state.me.role !== 'admin')) state.tab = 'hoje';
   if ((['fluxo', 'relatorios', 'satisfacao'].includes(state.tab) && !isReviewer()) || (['energia', 'equipe'].includes(state.tab) && !isManager())) state.tab = 'hoje';
-  if (!views[state.tab]) state.tab = 'hoje';
+  if (!views[state.tab] || (state.tab !== 'mais' && state.tab !== 'perfil' && !menuItems().some(([k]) => k === state.tab))) state.tab = 'hoje';
   saveTab();
   currentView = views[state.tab];
   try { await views[state.tab](); } catch (e) { toast(e.message); }
@@ -255,11 +257,11 @@ async function render() {
 // Jeremias: a cada 2 horas pergunta como estão as demandas (menos admin/gestora)
 // ---------------------------------------------------------------------
 function maybeJeremias() {
-  if (!state.me || isManager() || document.hidden || $('.onb') || $('.jer-wrap') || $('#sheet-root').children.length) return;
+  if (!state.me || !feature('lembrete_jeremias') || isManager() || document.hidden || $('.onb') || $('.jer-wrap') || $('#sheet-root').children.length) return;
   const key = `elvt-jer-${state.me.id}`;
   const last = Number(store.get(key) || 0);
   if (!last) { store.set(key, String(Date.now())); return; } // começa a contar a partir do 1º acesso
-  if (Date.now() - last >= JEREMIAS_EVERY_MIN * 60_000) showJeremias();
+  if (Date.now() - last >= (Number(feature('lembrete_min')) || JEREMIAS_EVERY_MIN) * 60_000) showJeremias();
 }
 
 export function showJeremias() {

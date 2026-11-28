@@ -5,7 +5,7 @@ import { AVATARS, avatarSVG, avatarName, runnerSVG, TURTLE_SVG } from './avatars
 import {
   I, ROLES, STAGES, STAGE, WD, SWATCH, state, isManager, isReviewer, person, clientName, $, esc, firstName, initials,
   dObj, fmtShort, fmtDay, weekStart, sortTasks, summary, saudacao, face, toast, openSheet, countUp, busy, emptyBox, hhmm, ago, isLate
-, theme } from './ui.js';
+, theme, feature } from './ui.js';
 import { taskCard, kCard, taskSheet, newTaskSheet } from './tasks.js';
 import { donut, weekBars } from './charts.js';
 
@@ -373,8 +373,8 @@ export async function viewChat() {
     </div>
     <div class="msgs" id="msgs" aria-live="polite"></div>
     <div class="chat-prev" id="cprev"></div>
-    <form class="chat-form" id="cf">
-      <label class="icon-btn chat-att" title="Enviar foto ou vídeo" aria-label="Enviar foto ou vídeo">${I.clip}<input type="file" id="cfile" accept="image/*,video/*" multiple hidden></label>
+    <form class="chat-form ${feature('chat_midia') ? '' : 'no-att'}" id="cf">
+      ${feature('chat_midia') ? `<label class="icon-btn chat-att" title="Enviar foto ou vídeo" aria-label="Enviar foto ou vídeo">${I.clip}<input type="file" id="cfile" accept="image/*,video/*" multiple hidden></label>` : ''}
       <label class="sr" for="cm">Mensagem</label>
       <textarea class="input" id="cm" rows="1" maxlength="2000" placeholder="Escreva para o time…" style="min-height:50px;height:50px;resize:none;padding-top:14px"></textarea>
       <button class="btn btn-red" aria-label="Enviar">${I.send}</button>
@@ -411,7 +411,7 @@ export async function viewChat() {
   const drawPrev = () => {
     $('#cprev').innerHTML = files.map((f, i) => `<span class="cp">${f.type.startsWith('video/') ? `<video src="${f._u}" muted></video>` : `<img src="${f._u}" alt="">`}<button type="button" data-rm="${i}" aria-label="Remover">${I.x}</button></span>`).join('');
   };
-  $('#cfile').onchange = (e) => {
+  if ($('#cfile')) $('#cfile').onchange = (e) => {
     [...e.target.files].forEach((f) => {
       if (!/^(image|video)\//.test(f.type)) return toast('Envie só fotos ou vídeos.');
       if (f.size > MAX) return toast(`${f.name}: máximo de 50 MB por arquivo.`);
@@ -614,7 +614,7 @@ function igSheet(cl, clients) {
   });
 }
 
-function memberSheet(p) {
+export function memberSheet(p, after = () => viewEquipe()) {
   const editing = !!(p && p.id);
   const roleOpts = Object.entries(ROLES).filter(([k]) => k !== 'pendente')
     .map(([k, v]) => `<option value="${k}" ${p && p.role === k ? 'selected' : ''}>${v}</option>`).join('');
@@ -641,18 +641,18 @@ function memberSheet(p) {
         try {
           if (editing) await api.setMember(p.id, f.name.trim(), f.role);
           else await api.createMember({ name: f.name.trim(), email: f.email.trim(), password: f.password, role: f.role });
-          close(); toast(editing ? 'Pessoa atualizada.' : `${firstName(f.name)} cadastrado(a).`); viewEquipe();
+          close(); toast(editing ? 'Pessoa atualizada.' : `${firstName(f.name)} cadastrado(a).`); after();
         } catch (er) { $('#mf-err', root).textContent = er.message; }
       });
     };
     const rm = $('#mf-remove', root);
     if (rm) rm.onclick = async () => {
       if (!confirm(`Remover ${p.name} da equipe? Ela perde o acesso, mas tarefas, estrelas e histórico continuam registrados.`)) return;
-      try { await api.removeMember(p.id); close(); toast(`${firstName(p.name)} removido(a) da equipe.`); viewEquipe(); } catch (er) { $('#mf-err', root).textContent = er.message; }
+      try { await api.removeMember(p.id); close(); toast(`${firstName(p.name)} removido(a) da equipe.`); after(); } catch (er) { $('#mf-err', root).textContent = er.message; }
     };
     const tg = $('#mf-toggle', root);
     if (tg) tg.onclick = async () => {
-      try { await api.updateProfile(p.id, { active: p.active === false }); close(); toast('Acesso atualizado.'); viewEquipe(); }
+      try { await api.updateProfile(p.id, { active: p.active === false }); close(); toast('Acesso atualizado.'); after(); }
       catch (er) { $('#mf-err', root).textContent = er.message; }
     };
   });

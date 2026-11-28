@@ -1,10 +1,10 @@
 // Clientes (editar/remover), Saldos de anúncios, Financeiro e Metas
 import { api, todayBR, addDays, dominantColor } from './api.js';
-import { I, state, isManager, $, esc, toast, openSheet, busy, emptyBox, ago, countUp, clientColor } from './ui.js';
+import { I, state, isManager, hasPerm, $, esc, toast, openSheet, busy, emptyBox, ago, countUp, clientColor } from './ui.js';
 
 const view = () => $('#view');
 const isAdmin = () => state.me?.role === 'admin';
-export const isAdsTeam = () => ['admin', 'trafego'].includes(state.me?.role);
+export const isAdsTeam = () => hasPerm('ads');
 
 // ---------------------------------------------------------------------
 // Logos das redes (marcas originais)

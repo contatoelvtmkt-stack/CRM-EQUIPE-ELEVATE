@@ -120,6 +120,14 @@ function supabaseApi() {
     },
     async review(id, action, note = '', stage = null) { ok(await sb.rpc('review_task', { p_id: id, p_action: action, p_note: note, p_stage: stage })); },
     async updateProfile(id, patch) { return ok(await sb.from('profiles').update(patch).eq('id', id).select().single()); },
+    async settings() { const r = await sb.from('app_settings').select('data').eq('id', 1).maybeSingle(); return r.error ? {} : (r.data?.data || {}); },
+    async saveSettings(data) { return ok(await sb.rpc('save_settings', { p_data: data })); },
+    async uploadCompanyLogo(file) {
+      const f = await toJpegIfNeeded(file);
+      const path = `empresa/logo-${Date.now()}-${safeName(f.name || 'logo')}`;
+      ok(await sb.storage.from('anexos').upload(path, f, { contentType: f.type || undefined }));
+      return sb.storage.from('anexos').getPublicUrl(path).data.publicUrl;
+    },
     async uploadPhoto(file) {
       const id = await getUid();
       const blob = await squareImage(file);
@@ -485,6 +493,9 @@ function demoApi() {
       autoSchedule(x);
     },
     async updateProfile(id, patch) { const p = people.find((k) => k.id === id); Object.assign(p, patch); return wait(p); },
+    async settings() { let v = '{}'; try { v = sessionStorage.getItem('demo-settings') || '{}'; } catch { /* */ } return wait(JSON.parse(v)); },
+    async saveSettings(data) { if (me.role !== 'admin') throw new Error('Só o administrador altera as configurações'); store('demo-settings', JSON.stringify(data)); return wait(data); },
+    async uploadCompanyLogo(file) { return URL.createObjectURL(file); },
     async uploadPhoto(file) {
       const blob = await squareImage(file);
       me.photo_url = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });

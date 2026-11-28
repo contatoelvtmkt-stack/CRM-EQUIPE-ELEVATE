@@ -1411,3 +1411,4 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 .qa-body { display: grid; gap: 0; margin-top: 8px; }
 .qa-note { font-size: 12px; line-height: 1.45; margin-top: 6px; }
 .k-google { --kc: #4285f4; }
+.g-info { font-size: 13px; margin-top: 10px; padding: 8px 10px; border-left: 3px solid; } .g-info.ok { border-color: #2fb37a; } .g-info.err { border-color: var(--red); color: var(--red-hi); }

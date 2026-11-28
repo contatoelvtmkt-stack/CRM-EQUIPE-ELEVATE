@@ -1063,7 +1063,7 @@ export async function viewSatisfacao() {
   };
 }
 
-function openReport(r, onClose) {
+export function openReport(r, onClose) {
   const d = r.data;
   const el = document.createElement('div');
   el.className = 'rep-view';

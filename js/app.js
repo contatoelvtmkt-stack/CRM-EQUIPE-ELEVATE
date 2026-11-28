@@ -5,6 +5,7 @@ import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, RO
 import { viewConfig } from './settings.js';
 import { mountJeremias, viewIA } from './jeremias.js';
 import { viewAgenda } from './agenda.js';
+import { viewClientes } from './clientes.js';
 import { newTaskSheet } from './tasks.js';
 import { viewVisao, viewHoje, viewPainel, viewFluxo, viewRanking, viewChat, viewEnergia, viewEquipe, viewPerfil, viewMais, viewRelatorios, viewSatisfacao } from './views.js';
 import { viewSaldos, viewFinanceiro, loadLowBalances, lowBalancePopup, isAdsTeam } from './admin.js';
@@ -123,10 +124,11 @@ function menuGroups() {
   const g = [
     ['', [['visao', 'Visão Geral', I.home], ['agenda', 'Agenda', I.calendar], feature('ia_jeremias') && ['ia', 'Jeremias IA', I.spark]]],
     ['Produção', [rev && ['fluxo', 'Kanban', I.flow], rev && ['relatorios', 'Relatórios', I.report], rev && ['satisfacao', 'Satisfação', I.star]]],
+    ['Atendimento', [['clientes', 'Clientes', I.building]]],
     ['Equipe', [feature('ranking') && ['ranking', 'Ranking', I.trophy], ['chat', 'Chat da equipe', I.chat], mgr && ['energia', 'Energia do time', I.bolt]]],
-    ['Gestão', [isAdsTeam() && ['saldos', 'Saldos de anúncios', I.wallet], adm && ['financeiro', 'Financeiro', I.cash], mgr && ['equipe', 'Equipe e clientes', I.team]]]
+    ['Gestão', [isAdsTeam() && ['saldos', 'Saldos de anúncios', I.wallet], adm && ['financeiro', 'Financeiro', I.cash], mgr && ['equipe', 'Equipe', I.team]]]
   ];
-  if (adm) g[3][1].push(['config', 'Configurações', I.gear]);
+  if (adm) g[g.length - 1][1].push(['config', 'Configurações', I.gear]);
   return g.map(([l, it]) => [l, it.filter((x) => x && !menuHidden(x[0])).map(([k, lb, svg]) => [k, lb, ico(k, svg)])]).filter(([, it]) => it.length);
 }
 function menuItems() { return [...menuGroups().flatMap(([, it]) => it), ['perfil', 'Perfil', ico('perfil', I.user)]]; }
@@ -244,11 +246,12 @@ async function render() {
   $('.appbar .theme-btn').onclick = () => { theme.toggle(); syncThemeBtn(); };
   $('#app').querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => {
     if (b.dataset.tab === 'nova') return newTaskSheet();
+    if (b.dataset.tab === 'clientes') state.clientId = null;
     state.tab = b.dataset.tab; saveTab(); window.scrollTo(0, 0); render();
   }));
   const views = {
     hoje: viewHoje, painel: viewPainel, fluxo: viewFluxo, ranking: viewRanking, chat: viewChat,
-    energia: viewEnergia, equipe: viewEquipe, perfil: viewPerfil, relatorios: viewRelatorios, satisfacao: viewSatisfacao, config: viewConfig, ia: viewIA, visao: viewVisao, agenda: viewAgenda, saldos: viewSaldos, financeiro: () => viewFinanceiro(), mais: () => viewMais(moreGroups)
+    energia: viewEnergia, equipe: viewEquipe, perfil: viewPerfil, relatorios: viewRelatorios, satisfacao: viewSatisfacao, config: viewConfig, ia: viewIA, visao: viewVisao, agenda: viewAgenda, clientes: viewClientes, saldos: viewSaldos, financeiro: () => viewFinanceiro(), mais: () => viewMais(moreGroups)
   };
   if (state.tab !== 'relatorios') state.relClient = null;
   if ((state.tab === 'saldos' && !isAdsTeam()) || (state.tab === 'financeiro' && state.me.role !== 'admin')) state.tab = 'visao';

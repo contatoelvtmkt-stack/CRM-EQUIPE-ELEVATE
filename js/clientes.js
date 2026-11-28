@@ -8,6 +8,7 @@ import { clientSheet, brl, LOGO, isAdsTeam } from './admin.js';
 import { openReport, starsHtml } from './views.js';
 import { periodLabel } from './report.js';
 import { eventSheet, EV_KINDS } from './agenda.js';
+import { onboardingSendSheet, onbUrl } from './onboarding.js';
 
 const view = () => document.getElementById('view');
 const TZ = 'America/Sao_Paulo';
@@ -56,7 +57,7 @@ async function clientePage(id) {
   const rev = isReviewer(), adm = state.me.role === 'admin';
   const today = todayBR();
   const from = new Date(Date.now() - 120 * 864e5).toISOString(), to = new Date(Date.now() + 120 * 864e5).toISOString();
-  const [pipe, mine, evs, reps, fbs, bals, plans, entries] = await Promise.all([
+  const [pipe, mine, evs, reps, fbs, bals, plans, entries, onbs] = await Promise.all([
     rev ? api.pipeline().catch(() => []) : Promise.resolve([]),
     rev ? Promise.resolve([]) : api.tasks({ from: addDays(today, -120), to: addDays(today, 30), userId: state.me.id }).catch(() => []),
     api.events(from, to).catch(() => []),
@@ -64,8 +65,10 @@ async function clientePage(id) {
     rev ? api.feedbacks().catch(() => []) : Promise.resolve([]),
     isAdsTeam() ? api.adBalances().catch(() => []) : Promise.resolve([]),
     adm ? api.plans().catch(() => []) : Promise.resolve([]),
-    adm ? api.entries(addDays(today, -365), addDays(today, 60)).catch(() => []) : Promise.resolve([])
+    adm ? api.entries(addDays(today, -365), addDays(today, 60)).catch(() => []) : Promise.resolve([]),
+    rev ? api.onbForms().catch(() => []) : Promise.resolve([])
   ]);
+  const cOnb = onbs.filter((f) => f.client_id === id);
   const tasks = (rev ? pipe : mine).filter((t) => t.client_id === id);
   const openT = tasks.filter((t) => t.stage !== 'concluido');
   const doneT = tasks.filter((t) => t.stage === 'concluido').sort((a, b) => (b.stage_at || '').localeCompare(a.stage_at || ''));
@@ -77,7 +80,7 @@ async function clientePage(id) {
   const plan = plans.find((p) => p.client_id === id);
   const cEnt = entries.filter((e) => e.client_id === id);
   const approval = openT.filter((t) => t.stage === 'revisao_cliente').length;
-  const TABS = [['resumo', 'Resumo'], ['tarefas', `Tarefas`], ['agenda', 'Agenda'], rev && ['relatorios', 'Relatórios'], rev && ['avaliacoes', 'Avaliações'], ['redes', 'Redes'], adm && ['financeiro', 'Financeiro']].filter(Boolean);
+  const TABS = [['resumo', 'Resumo'], ['tarefas', `Tarefas`], ['agenda', 'Agenda'], rev && ['relatorios', 'Relatórios'], rev && ['avaliacoes', 'Avaliações'], rev && ['onboarding', 'Onboarding'], ['redes', 'Redes'], adm && ['financeiro', 'Financeiro']].filter(Boolean);
   if (!TABS.some(([k]) => k === tab)) tab = 'resumo';
 
   view().innerHTML = `
@@ -119,6 +122,10 @@ async function clientePage(id) {
       ${cEvs.length ? `<div class="vg-agenda card">${cEvs.map((e) => `<div class="vg-ev k-${e.kind}" data-ev="${e.id}"><span class="t" style="font-size:11px">${hm(e.starts_at)}</span><div><b>${esc(e.title)}</b><small>${EV_KINDS[e.kind]}${e.location ? ' · ' + esc(e.location) : ''}</small></div>${e.meet_url ? `<a class="btn btn-white btn-sm" href="${esc(e.meet_url)}" target="_blank" rel="noopener">Entrar</a>` : ''}</div>`).join('')}</div>` : emptyBox('Nenhum compromisso com este cliente.')}`,
     relatorios: () => reps.length ? `<div class="list">${reps.map((r, i) => `<button class="cl-task card rise" style="--i:${i}" data-r="${r.id}"><span class="dot" style="background:#3d7be0"></span><span class="info"><b>${periodLabel(r.period_start, r.period_end)}</b><small>${r.kind === 'mensal' ? 'Mensal automático' : 'Por período'}</small></span>${I.arrow}</button>`).join('')}</div>` : emptyBox('Nenhum relatório gerado ainda. Gere em Relatórios.'),
     avaliacoes: () => cFb.length ? `<div class="list">${cFb.map((f) => `<div class="card fbk"><div class="fbk-h"><span class="stars-mini">${starsHtml(f.stars)}</span><small class="muted">${ago(f.updated_at)}</small></div>${f.comment ? `<p>“${esc(f.comment)}”</p>` : ''}${f.reports ? `<small class="muted">Relatório ${periodLabel(f.reports.period_start, f.reports.period_end)}</small>` : ''}</div>`).join('')}</div>` : emptyBox('O cliente ainda não avaliou nenhum relatório.'),
+    onboarding: () => `<div class="section-title"><h2>Formulários de onboarding</h2><button class="linkish" id="cl-onb">${I.send} Enviar</button></div>
+      ${cOnb.length ? cOnb.map((f) => `<div class="card ob-ans" style="padding:14px;margin-top:10px"><h3>${esc(f.name)} <span class="ob-st s-${f.status === 'concluido' ? 'ok' : 'env'}" style="width:auto;height:auto;margin-left:auto">${f.status === 'concluido' ? 'Concluído' : 'Aguardando'}</span></h3>
+        ${f.steps.map((st) => st.questions.map((qq) => `<div class="ob-a"><small>${esc(qq.label)}</small><div>${(() => { const v = f.answers?.[qq.id]; if (v === undefined || v === '' || (Array.isArray(v) && !v.length)) return '<span class="muted">Sem resposta</span>'; if (qq.type === 'arquivo') return v.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>`).join('<br>'); return Array.isArray(v) ? v.map(esc).join(', ') : esc(String(v)); })()}</div></div>`).join('')).join('')}
+        ${f.status !== 'concluido' ? `<p class="muted" style="font-size:12px;margin-top:8px">Link: ${esc(onbUrl(f.token))}</p>` : `<p class="muted" style="font-size:12px;margin-top:8px">Aceite de ${esc(f.consent_name || '')}</p>`}</div>`).join('') : emptyBox('Nenhum onboarding enviado para este cliente.')}`,
     redes: () => `<div class="list">
       <div class="card cl-net"><span class="net-ic">${LOGO.instagram}</span><span class="info"><b>Instagram</b><small>${c.ig_user_id ? `@${esc(c.ig_username || c.instagram || '')} · publicação automática ativa` : 'Não vinculado'}</small></span><span class="tag ${c.ig_user_id ? 'ok' : ''}">${c.ig_user_id ? 'Conectado' : 'Pendente'}</span></div>
       <div class="card cl-net"><span class="net-ic">${LOGO.facebook}</span><span class="info"><b>Facebook</b><small>${c.fb_page_id ? esc(c.fb_page_name || 'Página vinculada') : 'Não vinculado'}</small></span><span class="tag ${c.fb_page_id ? 'ok' : ''}">${c.fb_page_id ? 'Conectado' : 'Pendente'}</span></div>
@@ -137,6 +144,7 @@ async function clientePage(id) {
     const ev = e.target.closest('[data-ev]'); if (ev) { eventSheet(cEvs.find((x) => x.id === ev.dataset.ev)); return; }
     if (e.target.closest('#cl-ev')) { eventSheet({ client_id: id, date: today }); return; }
     const r = e.target.closest('[data-r]'); if (r) { try { openReport(await api.report(r.dataset.r), () => {}); } catch (er) { toast(er.message); } return; }
+    if (e.target.closest('#cl-onb')) { onboardingSendSheet(id); return; }
     if (e.target.closest('#cl-link')) clientSheet(c, async () => { state.clients = await api.clients(); clientePage(id); }, true);
   };
 }

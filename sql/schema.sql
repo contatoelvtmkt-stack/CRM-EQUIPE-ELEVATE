@@ -465,6 +465,106 @@ end $$;
 
 
 
+-- ---------- Onboarding: modelos, formulários com link temporário e checklists ----------
+create table if not exists public.onboarding_templates (
+  id           uuid primary key default gen_random_uuid(),
+  name         text not null check (length(name) between 1 and 120),
+  description  text not null default '',
+  steps        jsonb not null default '[]'::jsonb,
+  consent_text text not null default '',
+  created_by   uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+create table if not exists public.onboarding_forms (
+  id            uuid primary key default gen_random_uuid(),
+  template_id   uuid references public.onboarding_templates(id) on delete set null,
+  client_id     uuid references public.clients(id) on delete cascade,
+  name          text not null,
+  steps         jsonb not null,
+  consent_text  text not null default '',
+  token         text not null unique default replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),
+  expires_at    timestamptz not null default now() + interval '7 days',
+  status        text not null default 'aberto' check (status in ('aberto','concluido')),
+  answers       jsonb not null default '{}'::jsonb,
+  current_step  int not null default 0,
+  consent_name  text,
+  consent_at    timestamptz,
+  submitted_at  timestamptz,
+  created_by    uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create index if not exists onboarding_forms_client on public.onboarding_forms (client_id, created_at desc);
+create table if not exists public.onboarding_checklists (
+  id          uuid primary key default gen_random_uuid(),
+  kind        text not null check (kind in ('cliente','funcionario')),
+  client_id   uuid references public.clients(id) on delete cascade,
+  profile_id  uuid references public.profiles(id) on delete cascade,
+  items       jsonb not null default '[]'::jsonb,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  unique (kind, client_id, profile_id)
+);
+
+create or replace function public.onboarding_token_ok(p_token text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.onboarding_forms f where f.token = p_token and f.status = 'aberto' and f.expires_at > now())
+$$;
+
+-- equipe: criar o link do onboarding de um cliente a partir de um modelo
+create or replace function public.new_onboarding_form(p_template uuid, p_client uuid, p_days int default 7) returns json
+language plpgsql security definer set search_path = public as $$
+declare tpl public.onboarding_templates; f public.onboarding_forms;
+begin
+  if not public.is_reviewer() then raise exception 'Sem permissão'; end if;
+  select * into tpl from public.onboarding_templates where id = p_template;
+  if tpl.id is null then raise exception 'Modelo não encontrado'; end if;
+  insert into public.onboarding_forms (template_id, client_id, name, steps, consent_text, expires_at)
+    values (tpl.id, p_client, tpl.name, tpl.steps, tpl.consent_text, now() + make_interval(days => greatest(1, least(coalesce(p_days, 7), 60))))
+    returning * into f;
+  return json_build_object('id', f.id, 'token', f.token, 'expires_at', f.expires_at);
+end $$;
+
+-- PÚBLICO (cliente sem login): abrir o onboarding
+create or replace function public.get_onboarding(p_token text) returns json
+language plpgsql stable security definer set search_path = public as $$
+declare f public.onboarding_forms; c public.clients; co jsonb;
+begin
+  select * into f from public.onboarding_forms where token = p_token;
+  if f.id is null then return json_build_object('state', 'invalido'); end if;
+  select * into c from public.clients where id = f.client_id;
+  select data->'company' into co from public.app_settings where id = 1;
+  return json_build_object(
+    'state', case when f.status = 'concluido' then 'concluido' when f.expires_at <= now() then 'expirado' else 'aberto' end,
+    'name', f.name, 'steps', f.steps, 'consent_text', f.consent_text, 'answers', f.answers, 'current_step', f.current_step,
+    'expires_at', f.expires_at, 'client', json_build_object('name', c.name, 'logo_url', c.logo_url),
+    'company', coalesce(co, '{}'::jsonb));
+end $$;
+
+-- PÚBLICO: salvar respostas (a cada etapa) e finalizar com o aceite
+create or replace function public.save_onboarding(p_token text, p_answers jsonb, p_step int, p_finish boolean default false, p_consent_name text default null) returns json
+language plpgsql security definer set search_path = public as $$
+declare f public.onboarding_forms;
+begin
+  select * into f from public.onboarding_forms where token = p_token for update;
+  if f.id is null then raise exception 'Link não encontrado'; end if;
+  if f.status = 'concluido' then raise exception 'Este onboarding já foi finalizado'; end if;
+  if f.expires_at <= now() then raise exception 'Este link expirou'; end if;
+  if jsonb_typeof(coalesce(p_answers, '{}'::jsonb)) <> 'object' or length(p_answers::text) > 200000 then raise exception 'Respostas inválidas'; end if;
+  if p_finish and coalesce(trim(p_consent_name), '') = '' then raise exception 'Escreva seu nome para concordar com o uso das informações'; end if;
+  update public.onboarding_forms set
+    answers = f.answers || coalesce(p_answers, '{}'::jsonb),
+    current_step = greatest(f.current_step, coalesce(p_step, 0)),
+    status = case when p_finish then 'concluido' else 'aberto' end,
+    consent_name = case when p_finish then left(trim(p_consent_name), 120) else consent_name end,
+    consent_at = case when p_finish then now() else consent_at end,
+    submitted_at = case when p_finish then now() else submitted_at end,
+    updated_at = now()
+  where id = f.id;
+  return json_build_object('ok', true, 'finished', p_finish);
+end $$;
+
 -- ---------- Checklist de cada tarefa ----------
 create table if not exists public.task_checklist (
   id         uuid primary key default gen_random_uuid(),
@@ -908,6 +1008,9 @@ alter table public.app_settings     enable row level security;
 alter table public.ai_chats         enable row level security;
 alter table public.events           enable row level security;
 alter table public.task_checklist   enable row level security;
+alter table public.onboarding_templates  enable row level security;
+alter table public.onboarding_forms      enable row level security;
+alter table public.onboarding_checklists enable row level security;
 alter table public.ai_messages      enable row level security;
 
 drop policy if exists "perfis visiveis" on public.profiles;
@@ -992,6 +1095,24 @@ create policy "editar clientes" on public.clients for update to authenticated
   using (public.is_manager()) with check (public.is_manager());
 
 -- anexos: quem vê a peça vê os anexos
+-- onboarding: modelos e formulários para a equipe de produção/gestão; checklists para gestão
+drop policy if exists "onb modelos: ver" on public.onboarding_templates;
+create policy "onb modelos: ver" on public.onboarding_templates for select to authenticated using (public.is_member());
+drop policy if exists "onb modelos: gerir" on public.onboarding_templates;
+create policy "onb modelos: gerir" on public.onboarding_templates for all to authenticated using (public.is_reviewer()) with check (public.is_reviewer());
+drop policy if exists "onb forms: ver" on public.onboarding_forms;
+create policy "onb forms: ver" on public.onboarding_forms for select to authenticated using (public.is_reviewer());
+drop policy if exists "onb forms: apagar" on public.onboarding_forms;
+create policy "onb forms: apagar" on public.onboarding_forms for delete to authenticated using (public.is_manager());
+drop policy if exists "onb forms: editar" on public.onboarding_forms;
+create policy "onb forms: editar" on public.onboarding_forms for update to authenticated using (public.is_reviewer()) with check (public.is_reviewer());
+drop policy if exists "onb checklist: ver" on public.onboarding_checklists;
+create policy "onb checklist: ver" on public.onboarding_checklists for select to authenticated
+  using (public.is_reviewer() or profile_id = auth.uid());
+drop policy if exists "onb checklist: gerir" on public.onboarding_checklists;
+create policy "onb checklist: gerir" on public.onboarding_checklists for all to authenticated
+  using (public.is_manager() or (kind = 'cliente' and public.is_reviewer()) or profile_id = auth.uid())
+  with check (public.is_manager() or (kind = 'cliente' and public.is_reviewer()) or profile_id = auth.uid());
 -- checklist: quem vê a peça vê e marca o checklist
 drop policy if exists "checklist: ver" on public.task_checklist;
 create policy "checklist: ver" on public.task_checklist for select to authenticated
@@ -1067,6 +1188,11 @@ grant execute on function public.set_member(uuid, text, text) to authenticated;
 grant select on public.app_settings to authenticated;
 grant select, insert, update, delete on public.events to authenticated;
 grant select, insert, update, delete on public.task_checklist to authenticated;
+grant select, insert, update, delete on public.onboarding_templates, public.onboarding_forms, public.onboarding_checklists to authenticated;
+grant execute on function public.new_onboarding_form(uuid, uuid, int) to authenticated;
+grant execute on function public.get_onboarding(text) to anon, authenticated;
+grant execute on function public.save_onboarding(text, jsonb, int, boolean, text) to anon, authenticated;
+grant execute on function public.onboarding_token_ok(text) to anon, authenticated;
 grant select, update, delete on public.ai_chats to authenticated;
 grant select on public.ai_messages to authenticated;
 grant execute on function public.save_settings(jsonb) to authenticated;
@@ -1128,6 +1254,10 @@ begin
     create policy "anexos: cliente envia" on storage.objects for insert to anon
       with check (bucket_id = 'anexos' and (storage.foldername(name))[1] = 'cliente'
                   and public.approval_token_ok((storage.foldername(name))[2]));
+    drop policy if exists "anexos: onboarding do cliente" on storage.objects;
+    create policy "anexos: onboarding do cliente" on storage.objects for insert to anon
+      with check (bucket_id = 'anexos' and (storage.foldername(name))[1] = 'onboarding'
+                  and public.onboarding_token_ok((storage.foldername(name))[2]));
     drop policy if exists "anexos: equipe abre" on storage.objects;
     create policy "anexos: equipe abre" on storage.objects for select to authenticated
       using (bucket_id = 'anexos' and public.is_member());

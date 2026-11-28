@@ -115,3 +115,37 @@
 .rc-done .btn { width: auto; margin-top: 6px; }
 .rc-pages { overflow: visible; padding: 0; }
 @media (min-width: 900px) { .rc-fb { grid-template-columns: 1fr; } }
+
+/* ---------- Onboarding do cliente (link) ---------- */
+.ap.ob { max-width: 760px; }
+.ob-main { margin-top: 22px; }
+.ob-progress { display: grid; gap: 8px; margin-bottom: 14px; font-size: 13px; color: var(--muted); }
+.ob-steps { display: flex; gap: 4px; }
+.ob-steps i { flex: 1; height: 4px; background: var(--s3); transition: background .3s; }
+.ob-steps i.on { background: var(--white); }
+.ob-steps i.cur { background: var(--red); box-shadow: 0 0 10px var(--red-glow); }
+.ob-card { padding: 22px; }
+.ob-card h2 { font-size: 26px; font-weight: 500; letter-spacing: -.5px; line-height: 1.2; }
+.ob-sub { color: var(--muted); font-size: 14px; margin: 6px 0 20px; line-height: 1.5; }
+.ob-q { font-size: 15px; color: var(--white); line-height: 1.4; display: block; margin-bottom: 8px; }
+.ob-opts { border: 0; display: grid; gap: 8px; }
+.ob-opts legend { margin-bottom: 8px; }
+.ob-opt { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--s1); border: 1px solid var(--line); cursor: pointer; transition: border-color .15s; }
+.ob-opt input { accent-color: var(--red); width: 18px; height: 18px; }
+.ob-opt.on { border-color: var(--red); box-shadow: 0 0 14px rgba(204,0,0,.2); }
+.ob-files { display: grid; gap: 6px; margin-bottom: 8px; }
+.ob-files:empty { display: none; }
+.ob-file { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--s1); border: 1px solid var(--line); font-size: 13px; }
+.ob-file svg { width: 14px; height: 14px; flex: none; }
+.ob-file a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--white); }
+.ob-file button { font-size: 18px; color: var(--muted); width: 28px; }
+.ob-up { width: auto; display: inline-flex; gap: 8px; cursor: pointer; }
+.ob-up svg { width: 16px; height: 16px; }
+.ob-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.ob-nav .btn { width: auto; padding: 0 22px; }
+.ob-nav .btn svg { width: 18px; height: 18px; }
+.ob-consent { padding: 14px; background: var(--s1); border: 1px solid var(--line); border-left: 2px solid var(--red); line-height: 1.6; font-size: 14px; margin-bottom: 14px; max-height: 260px; overflow: auto; }
+.ob-agree { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 16px; cursor: pointer; line-height: 1.45; }
+.ob-agree input { accent-color: var(--red); width: 20px; height: 20px; flex: none; margin-top: 1px; }
+.ap-done-ic { font-size: 34px; font-weight: 500; }
+@media (max-width: 520px) { .ob-card { padding: 16px; } .ob-card h2 { font-size: 22px; } .ob-nav .btn { padding: 0 14px; } }

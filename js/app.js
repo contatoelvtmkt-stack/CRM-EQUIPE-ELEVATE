@@ -7,6 +7,7 @@ import { mountJeremias, viewIA } from './jeremias.js';
 import { viewAgenda } from './agenda.js';
 import { viewClientes } from './clientes.js';
 import { viewPosts, viewRedes } from './posts.js';
+import { viewOnboarding } from './onboarding.js';
 import { newTaskSheet } from './tasks.js';
 import { viewVisao, viewHoje, viewPainel, viewFluxo, viewRanking, viewChat, viewEnergia, viewEquipe, viewPerfil, viewMais, viewRelatorios, viewSatisfacao } from './views.js';
 import { viewSaldos, viewFinanceiro, loadLowBalances, lowBalancePopup, isAdsTeam } from './admin.js';
@@ -125,7 +126,7 @@ function menuGroups() {
   const g = [
     ['', [['visao', 'Visão Geral', I.home], ['agenda', 'Agenda', I.calendar], feature('ia_jeremias') && ['ia', 'Jeremias IA', I.spark]]],
     ['Produção', [rev && ['fluxo', 'Kanban', I.flow], rev && ['posts', 'Agendar posts', I.calendar], rev && ['relatorios', 'Relatórios', I.report], rev && ['satisfacao', 'Satisfação', I.star]]],
-    ['Atendimento', [['clientes', 'Clientes', I.building], rev && ['redes', 'Redes conectadas', I.link]]],
+    ['Atendimento', [['clientes', 'Clientes', I.building], ['onboarding', 'Onboarding', I.spark], rev && ['redes', 'Redes conectadas', I.link]]],
     ['Equipe', [feature('ranking') && ['ranking', 'Ranking', I.trophy], ['chat', 'Chat da equipe', I.chat], mgr && ['energia', 'Energia do time', I.bolt]]],
     ['Gestão', [isAdsTeam() && ['saldos', 'Saldos de anúncios', I.wallet], adm && ['financeiro', 'Financeiro', I.cash], mgr && ['equipe', 'Equipe', I.team]]]
   ];
@@ -252,7 +253,7 @@ async function render() {
   }));
   const views = {
     hoje: viewHoje, painel: viewPainel, fluxo: viewFluxo, ranking: viewRanking, chat: viewChat,
-    energia: viewEnergia, equipe: viewEquipe, perfil: viewPerfil, relatorios: viewRelatorios, satisfacao: viewSatisfacao, config: viewConfig, ia: viewIA, visao: viewVisao, agenda: viewAgenda, clientes: viewClientes, posts: viewPosts, redes: viewRedes, saldos: viewSaldos, financeiro: () => viewFinanceiro(), mais: () => viewMais(moreGroups)
+    energia: viewEnergia, equipe: viewEquipe, perfil: viewPerfil, relatorios: viewRelatorios, satisfacao: viewSatisfacao, config: viewConfig, ia: viewIA, visao: viewVisao, agenda: viewAgenda, clientes: viewClientes, posts: viewPosts, redes: viewRedes, onboarding: () => viewOnboarding(), saldos: viewSaldos, financeiro: () => viewFinanceiro(), mais: () => viewMais(moreGroups)
   };
   if (state.tab !== 'relatorios') state.relClient = null;
   if ((state.tab === 'saldos' && !isAdsTeam()) || (state.tab === 'financeiro' && state.me.role !== 'admin')) state.tab = 'visao';

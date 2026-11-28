@@ -34,6 +34,15 @@
       ]
     },
     {
+      "source": "/onboarding.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
       "source": "/relatorio.html",
       "headers": [
         {

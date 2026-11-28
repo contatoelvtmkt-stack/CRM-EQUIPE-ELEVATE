@@ -120,6 +120,20 @@ function supabaseApi() {
     },
     async review(id, action, note = '', stage = null) { ok(await sb.rpc('review_task', { p_id: id, p_action: action, p_note: note, p_stage: stage })); },
     async updateProfile(id, patch) { return ok(await sb.from('profiles').update(patch).eq('id', id).select().single()); },
+    async onbTemplates() { return ok(await sb.from('onboarding_templates').select('*').order('updated_at', { ascending: false })); },
+    async saveOnbTemplate(t) {
+      const row = { name: t.name, description: t.description || '', steps: t.steps, consent_text: t.consent_text || '', updated_at: new Date().toISOString() };
+      return t.id ? ok(await sb.from('onboarding_templates').update(row).eq('id', t.id).select().single()) : ok(await sb.from('onboarding_templates').insert(row).select().single());
+    },
+    async deleteOnbTemplate(id) { ok(await sb.from('onboarding_templates').delete().eq('id', id)); },
+    async onbForms() { return ok(await sb.from('onboarding_forms').select('*').order('created_at', { ascending: false }).limit(300)); },
+    async newOnbForm(templateId, clientId, days) { return ok(await sb.rpc('new_onboarding_form', { p_template: templateId, p_client: clientId, p_days: days })); },
+    async deleteOnbForm(id) { ok(await sb.from('onboarding_forms').delete().eq('id', id)); },
+    async onbChecklists(kind) { return ok(await sb.from('onboarding_checklists').select('*').eq('kind', kind)); },
+    async saveOnbChecklist(row) {
+      const r = { kind: row.kind, client_id: row.client_id || null, profile_id: row.profile_id || null, items: row.items, updated_at: new Date().toISOString() };
+      return row.id ? ok(await sb.from('onboarding_checklists').update(r).eq('id', row.id).select().single()) : ok(await sb.from('onboarding_checklists').insert(r).select().single());
+    },
     async checklist(rootId) { return ok(await sb.from('task_checklist').select('*').eq('root_id', rootId).order('position').order('created_at')); },
     async addCheck(rootId, text, position) { return ok(await sb.from('task_checklist').insert({ root_id: rootId, text, position }).select().single()); },
     async setCheck(id, done) { return ok(await sb.from('task_checklist').update({ done, done_by: done ? await getUid() : null }).eq('id', id).select().single()); },
@@ -357,7 +371,7 @@ function demoApi() {
     { id: uid(), user_id: 'u3', answer: 'devagar', created_at: iso(3600e3) },
     ...[1, 2, 3, 4, 5, 6].flatMap((d) => ['u3', 'u4', 'u5', 'u6'].map((u, i) => ({ id: uid(), user_id: u, answer: (d + i) % 3 ? 'ok' : 'devagar', created_at: iso(d * 86400e3 + i * 3600e3) })))
   ];
-  const aiChats = [], aiMsgs = [], checks = [];
+  const aiChats = [], aiMsgs = [], checks = [], onbT = [], onbF = [], onbC = [];
   const at = (dayOffset, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + dayOffset); d.setHours(h, m, 0, 0); return d.toISOString(); };
   const events = [
     { id: uid(), title: 'Alinhamento semanal do time', kind: 'reuniao', starts_at: at(0, 10), ends_at: at(0, 11), client_id: null, attendees: ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'], private: false, location: '', description: 'Prioridades da semana.', meet_url: 'https://meet.google.com/', created_by: 'u2' },
@@ -525,6 +539,18 @@ function demoApi() {
       autoSchedule(x);
     },
     async updateProfile(id, patch) { const p = people.find((k) => k.id === id); Object.assign(p, patch); return wait(p); },
+    async onbTemplates() { return wait([...onbT]); },
+    async saveOnbTemplate(t) { if (t.id) { Object.assign(onbT.find((x) => x.id === t.id), t, { updated_at: new Date().toISOString() }); return wait(t); } const x = { ...t, id: uid(), updated_at: new Date().toISOString() }; onbT.unshift(x); return wait(x); },
+    async deleteOnbTemplate(id) { onbT.splice(onbT.findIndex((x) => x.id === id), 1); },
+    async onbForms() { return wait([...onbF]); },
+    async newOnbForm(templateId, clientId, days) {
+      const tpl = onbT.find((x) => x.id === templateId);
+      const f = { id: uid(), template_id: templateId, client_id: clientId, name: tpl.name, steps: tpl.steps, consent_text: tpl.consent_text, token: 'demo', expires_at: new Date(Date.now() + days * 864e5).toISOString(), status: 'aberto', answers: {}, current_step: 0, created_at: new Date().toISOString(), created_by: me.id };
+      onbF.unshift(f); return wait({ id: f.id, token: f.token, expires_at: f.expires_at });
+    },
+    async deleteOnbForm(id) { onbF.splice(onbF.findIndex((x) => x.id === id), 1); },
+    async onbChecklists(kind) { return wait(onbC.filter((x) => x.kind === kind)); },
+    async saveOnbChecklist(row) { if (row.id) { Object.assign(onbC.find((x) => x.id === row.id), row); return wait(row); } const x = { ...row, id: uid() }; onbC.push(x); return wait(x); },
     async checklist(rootId) { return wait(checks.filter((c) => c.root_id === rootId)); },
     async addCheck(rootId, text, position) { const c = { id: uid(), root_id: rootId, text, position, done: false, created_by: me.id }; checks.push(c); return wait(c); },
     async setCheck(id, done) { const c = checks.find((k) => k.id === id); Object.assign(c, { done, done_by: done ? me.id : null }); return wait(c); },

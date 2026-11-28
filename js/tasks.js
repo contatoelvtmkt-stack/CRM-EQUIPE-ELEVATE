@@ -58,10 +58,11 @@ export function kCard(t, i = 0) {
 // ---------------------------------------------------------------------
 // Anexos
 // ---------------------------------------------------------------------
-async function attachmentsBlock(root, rootId) {
+async function attachmentsBlock(root, rootId, onLoad) {
   const box = $('#att', root);
   const draw = async () => {
     const list = await api.attachments(rootId).catch(() => []);
+    if (onLoad) onLoad(list);
     box.innerHTML = list.length ? list.map((a) => `
       <div class="att-row" style="padding:0;border:0;background:none">
         <a href="${a.kind === 'link' ? esc(a.url) : '#'}" target="_blank" rel="noopener" data-file="${a.kind === 'file' ? esc(a.path) : ''}" style="flex:1">
@@ -204,56 +205,99 @@ export function taskSheet(t, onDone) {
       <div class="actions" style="margin-top:4px"><button class="btn btn-red" id="sc-ok">Confirmar agendamento ${I.arrow}</button></div>
     </div>`) : '';
 
+  const rootId = t.root_id || t.id;
+  const STAGE_OPTS = ['a_fazer', 'em_alteracao', 'revisao_interna', 'revisao_cliente', 'agendamento', 'concluido'];
+  const tab0 = (rev && ['revisao_interna', 'revisao_cliente'].includes(t.stage)) ? 'aprovacao' : 'detalhes';
+  const TABS = [['detalhes', 'Detalhes', I.info], ['midias', 'Mídias', I.image], ['checklist', 'Checklist', I.check], ['aprovacao', 'Aprovação', I.send], ['conversa', 'Conversa', I.chat]];
   openSheet(`
-    <div class="sheet-head"><div><small class="muted">${cl ? esc(cl) + ' · ' : ''}${STAGE[t.stage]}</small><h2>${esc(t.title)}</h2></div><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
-    <div class="stage-steps" title="Etapa do fluxo">${[0, 1, 2, 3].map((k) => `<i class="${k < flowIdx ? 'on' : k === flowIdx ? 'cur' : ''}"></i>`).join('')}</div>
-    <div class="meta" style="margin:-6px 0 14px">
-      <span class="tag p-${t.priority}">${PRIOS[t.priority]}</span>
-      <span class="tag">Dia ${fmtShort(t.task_date)}</span>
-      <span class="tag ${isLate(t) ? 'late' : ''}">Prazo ${fmtShort(t.due_date)}</span>
-      ${t.carried_from ? '<span class="tag carry">Do dia anterior</span>' : ''}
-    </div>
-    ${t.description ? `<p style="line-height:1.5;margin-bottom:16px;color:#cfcfcf;white-space:pre-wrap">${esc(t.description)}</p>` : ''}
-    ${t.review_note && ['em_alteracao'].includes(t.stage) ? `<p class="just alt" style="border-left:2px solid var(--white);padding-left:10px;margin-bottom:16px;line-height:1.5"><b>Ajuste pedido:</b> ${esc(t.review_note)}</p>` : ''}
-    ${!mine ? `<div class="person card" style="margin-bottom:16px">${face(p, 36)}<span class="info"><b>${esc(p.name)}</b><small>${ROLES[p.role]}</small></span></div>` : ''}
-    ${doneBlock}${schedBlock || pubInfo}
+    <div class="sheet-head ts-head"><div style="min-width:0"><small class="muted ts-client">${cl ? esc(cl) : 'Sem cliente'}</small><h2>${esc(t.title)}</h2></div>
+      <div class="ts-head-a">${canDelete ? `<button class="icon-btn" id="del" aria-label="Excluir tarefa" title="Excluir tarefa">${I.trash || I.x}</button>` : ''}<button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div></div>
+    <div class="ts-stage"><label for="ts-st">Etapa</label>
+      ${rev ? `<select class="input" id="ts-st">${STAGE_OPTS.map((k) => `<option value="${k}" ${t.stage === k ? 'selected' : ''}>${STAGE[k]}</option>`).join('')}</select>` : `<span class="tag">${STAGE[t.stage]}</span>`}
+      <div class="stage-steps" title="Etapa do fluxo">${[0, 1, 2, 3].map((k) => `<i class="${k < flowIdx ? 'on' : k === flowIdx ? 'cur' : ''}"></i>`).join('')}</div></div>
+    <nav class="ts-tabs" role="tablist">${TABS.map(([k, l, ic]) => `<button type="button" role="tab" data-tab-t="${k}" aria-selected="${k === tab0}" class="${k === tab0 ? 'on' : ''}">${ic}<span>${l}</span><i class="n" id="tn-${k}"></i></button>`).join('')}</nav>
 
-    ${rev && flowActions.length ? `
-    <div class="section-title" style="margin-top:8px"><h2>Kanban</h2><span>${STAGE[t.stage]}</span></div>
-    <div class="field hidden" id="nf"><label for="note">O que precisa mudar? <span class="red">*</span></label>
-      <textarea class="input" id="note" placeholder="Descreva o ajuste para ${esc(firstName(p.name))}"></textarea></div>
-    <div class="err" id="fl-err"></div>
-    <div class="actions" style="margin-top:4px" id="fl">${flowActions.map(([a, l, c]) => `<button class="btn ${c}" data-a="${a}">${l}${a === 'aprovar' ? ' ' + I.arrow : ''}</button>`).join('')}</div>` : ''}
+    <section class="ts-pane" data-pane="detalhes" ${tab0 === 'detalhes' ? '' : 'hidden'}>
+      <div class="meta" style="margin:0 0 14px">
+        <span class="tag p-${t.priority}">${PRIOS[t.priority]}</span>
+        <span class="tag">Dia ${fmtShort(t.task_date)}</span>
+        <span class="tag ${isLate(t) ? 'late' : ''}">Prazo ${fmtShort(t.due_date)}</span>
+        ${t.carried_from ? '<span class="tag carry">Do dia anterior</span>' : ''}
+      </div>
+      ${t.description ? `<p class="ts-desc">${esc(t.description)}</p>` : ''}
+      ${t.review_note && ['em_alteracao'].includes(t.stage) ? `<p class="just alt" style="border-left:2px solid var(--white);padding-left:10px;margin-bottom:16px;line-height:1.5"><b>Ajuste pedido:</b> ${esc(t.review_note)}</p>` : ''}
+      <div class="person card" style="margin-bottom:16px">${face(p, 36)}<span class="info"><b>${esc(p.name)}${mine ? ' (você)' : ''}</b><small>Responsável · ${ROLES[p.role]}</small></span></div>
+      ${doneBlock}${schedBlock || pubInfo}
+      ${canMark && t.stage !== 'concluido' ? `
+      <div class="field"><label>Como ficou essa demanda hoje?</label>
+        <div class="status-opts" id="so">${opts.map(([k, l, h]) => `<button type="button" data-v="${k}" class="${status === k ? 'on' : ''}"><span class="chk"></span><span><b>${l}</b><small>${h}</small></span></button>`).join('')}</div>
+      </div>
+      <div class="field ${status && status !== 'finalizada' ? '' : 'hidden'}" id="jf">
+        <label for="just">Por que não foi finalizada? <span class="red">*</span></label>
+        <textarea class="input" id="just" placeholder="Ex.: aguardando aprovação do cliente">${esc(t.justification)}</textarea>
+      </div>
+      <div class="err" id="ts-err"></div>
+      <div class="actions" style="margin-top:4px"><button class="btn btn-red" id="save">Salvar status ${I.arrow}</button></div>` : ''}
+      ${canEdit ? `<div class="actions"><button class="btn btn-ghost" id="edit">${I.pencil} Editar tarefa</button></div>` : ''}
+    </section>
 
-    ${canMark && t.stage !== 'concluido' ? `
-    <div class="field"><label>Como ficou essa demanda hoje?</label>
-      <div class="status-opts" id="so">${opts.map(([k, l, h]) => `<button type="button" data-v="${k}" class="${status === k ? 'on' : ''}"><span class="chk"></span><span><b>${l}</b><small>${h}</small></span></button>`).join('')}</div>
-    </div>
-    <div class="field ${status && status !== 'finalizada' ? '' : 'hidden'}" id="jf">
-      <label for="just">Por que não foi finalizada? <span class="red">*</span></label>
-      <textarea class="input" id="just" placeholder="Ex.: aguardando aprovação do cliente">${esc(t.justification)}</textarea>
-    </div>
-    <div class="err" id="ts-err"></div>
-    <div class="actions" style="margin-top:4px"><button class="btn btn-red" id="save">Salvar status ${I.arrow}</button></div>` : ''}
+    <section class="ts-pane" data-pane="midias" ${tab0 === 'midias' ? '' : 'hidden'}>
+      <div class="ts-gallery" id="gal"></div>
+      ${attachmentsHtml()}
+    </section>
 
-    ${rev && t.stage === 'revisao_cliente' ? `<div class="appr card glow" id="appr"><p class="muted" style="font-size:13px">Carregando link do cliente…</p></div>` : ''}
+    <section class="ts-pane" data-pane="checklist" hidden>
+      <div class="ck-prog"><span id="ck-pct">0%</span><div class="bar"><span class="f" id="ck-bar" style="width:0"></span></div></div>
+      <div class="ck-list" id="ck-list"></div>
+      <form class="ck-add" id="ck-f"><label class="sr" for="ck-t">Novo item</label><input class="input" id="ck-t" maxlength="300" placeholder="Adicionar item (ex.: revisar ortografia)"><button class="btn btn-white" aria-label="Adicionar">${I.plus}</button></form>
+    </section>
 
-    <div style="margin-top:22px">${attachmentsHtml()}</div>
+    <section class="ts-pane" data-pane="aprovacao" ${tab0 === 'aprovacao' ? '' : 'hidden'}>
+      ${rev && t.stage === 'revisao_interna' ? `<div class="ap-box warn"><b>${I.check} Check interno</b><p>Aguardando validação da equipe. Depois de aprovada, vai para o cliente aprovar pelo link.</p></div>` : ''}
+      ${rev && t.stage === 'revisao_cliente' ? `<div class="ap-box info"><b>${I.send} Com o cliente</b><p>O cliente vê o conteúdo, a mídia atual e a legenda pelo link e responde aprovado ou alteração.</p></div>` : ''}
+      ${rev && flowActions.length ? `
+      <div class="field hidden" id="nf"><label for="note">O que precisa mudar? <span class="red">*</span></label>
+        <textarea class="input" id="note" placeholder="Comentário (obrigatório para devolver)"></textarea></div>
+      <div class="err" id="fl-err"></div>
+      <div class="actions" style="margin-top:4px" id="fl">${flowActions.map(([a, l, c]) => `<button class="btn ${c}" data-a="${a}">${l}${a === 'aprovar' ? ' ' + I.arrow : ''}</button>`).join('')}</div>` : ''}
+      ${rev && t.stage === 'revisao_cliente' ? `<div class="appr card glow" id="appr"><p class="muted" style="font-size:13px">Carregando link do cliente…</p></div>` : ''}
+      ${!rev || !['revisao_interna', 'revisao_cliente'].includes(t.stage) ? `<div class="ap-box"><p>${t.stage === 'a_fazer' || t.stage === 'em_alteracao' ? 'Quando a demanda for marcada como finalizada, ela vai para a revisão interna e depois para o cliente aprovar.' : t.stage === 'agendamento' ? 'Aprovado pelo cliente. Agora é confirmar o agendamento na aba Detalhes.' : t.stage === 'concluido' ? 'Conteúdo aprovado e concluído.' : 'Acompanhe aqui as rodadas de aprovação.'}</p></div>` : ''}
+      <div class="section-title"><h2>Rodadas de aprovação</h2></div>
+      <div id="rounds"><p class="muted" style="font-size:13px">Carregando…</p></div>
+    </section>
 
-    <div class="section-title" style="margin-top:22px"><h2>Comentários</h2><span id="cm-n"></span></div>
-    <div class="cmts" id="cmts"><p class="muted" style="font-size:13px">Carregando…</p></div>
-    <form class="cm-form" id="cm-f"><label class="sr" for="cm-t">Comentário</label>
-      <textarea class="input" id="cm-t" rows="2" maxlength="4000" placeholder="Escreva um comentário para a equipe…"></textarea>
-      <button class="btn btn-red" aria-label="Enviar comentário">${I.send}</button></form>
-
-    <div class="actions">
-      ${canEdit ? `<button class="btn btn-ghost" id="edit">Editar tarefa</button>` : ''}
-      ${canDelete ? `<button class="btn btn-ghost" id="del" style="color:var(--red-hi)">Excluir tarefa</button>` : ''}
-    </div>`,
+    <section class="ts-pane" data-pane="conversa" hidden>
+      <div class="cmts" id="cmts"><p class="muted" style="font-size:13px">Carregando…</p></div>
+      <span id="cm-n" hidden></span>
+      <form class="cm-form" id="cm-f"><label class="sr" for="cm-t">Comentário</label>
+        <textarea class="input" id="cm-t" rows="2" maxlength="4000" placeholder="Escreva um comentário para a equipe…"></textarea>
+        <button class="btn btn-red" aria-label="Enviar comentário">${I.send}</button></form>
+    </section>`,
   (root, close) => {
-    attachmentsBlock(root, t.root_id || t.id);
+    attachmentsBlock(root, rootId, (list) => {
+      $('#tn-midias', root).textContent = list.length || '';
+      const imgs = list.filter((x) => x.kind === 'file' && /\.(png|jpe?g|gif|webp)$/i.test(x.name || x.path));
+      Promise.all(imgs.map((x) => api.fileUrl(x.path).catch(() => ''))).then((urls) => {
+        $('#gal', root).innerHTML = urls.filter(Boolean).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="" loading="lazy"></a>`).join('');
+      });
+    });
+    root.querySelector('.ts-tabs').onclick = (e) => {
+      const b = e.target.closest('[data-tab-t]'); if (!b) return;
+      root.querySelectorAll('.ts-tabs button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', String(x === b)); });
+      root.querySelectorAll('.ts-pane').forEach((x) => { x.hidden = x.dataset.pane !== b.dataset.tabT; });
+      if (b.dataset.tabT === 'conversa') { const c = $('#cmts', root); c.scrollTop = c.scrollHeight; }
+    };
+    const st = $('#ts-st', root);
+    if (st) st.onchange = async () => {
+      const to = st.value;
+      if (to === t.stage) return;
+      try { await api.review(t.id, 'mover', '', to); close(); toast(`Movida para ${STAGE[to]}.`); done(); }
+      catch (er) { toast(er.message); st.value = t.stage; }
+    };
+    checklistBlock(root, rootId);
+    roundsBlock(root, rootId);
     if ($('#appr', root)) approvalBlock(root, t);
-    const unsubComments = commentsBlock(root, t.root_id || t.id);
+    const unsubComments = commentsBlock(root, rootId);
     const fmt = $('#sc-fmt', root); let scFmt = fmtSel;
     if (fmt) fmt.onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; scFmt = b.dataset.v; fmt.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
     const scOk = $('#sc-ok', root);
@@ -345,6 +389,53 @@ export function taskSheet(t, onDone) {
 }
 
 // ---------------------------------------------------------------------
+// Checklist da tarefa
+// ---------------------------------------------------------------------
+function checklistBlock(root, rootId) {
+  let items = [];
+  const draw = () => {
+    const done = items.filter((x) => x.done).length;
+    const pct = items.length ? Math.round((done / items.length) * 100) : 0;
+    $('#ck-pct', root).textContent = items.length ? `${done}/${items.length} · ${pct}%` : 'Sem itens';
+    $('#ck-bar', root).style.width = `${pct}%`;
+    $('#tn-checklist', root).textContent = items.length ? `${done}/${items.length}` : '';
+    $('#ck-list', root).innerHTML = items.map((x) => `<label class="ck-item ${x.done ? 'done' : ''}">
+      <input type="checkbox" data-ck="${x.id}" ${x.done ? 'checked' : ''}><span class="box" aria-hidden="true"></span><span class="txt">${esc(x.text)}</span>
+      <button type="button" class="x" data-rm="${x.id}" aria-label="Remover item">${I.x}</button></label>`).join('') || '<p class="muted" style="font-size:13px">Monte a lista do que precisa ser feito nesta peça.</p>';
+  };
+  api.checklist(rootId).then((l) => { items = l; draw(); }).catch(() => { items = []; draw(); });
+  $('#ck-list', root).onchange = async (e) => {
+    const id = e.target.dataset.ck; if (!id) return;
+    const it = items.find((x) => x.id === id);
+    try { Object.assign(it, await api.setCheck(id, e.target.checked)); } catch (er) { toast(er.message); }
+    draw();
+  };
+  $('#ck-list', root).onclick = async (e) => {
+    const b = e.target.closest('[data-rm]'); if (!b) return;
+    e.preventDefault();
+    try { await api.deleteCheck(b.dataset.rm); items = items.filter((x) => x.id !== b.dataset.rm); draw(); } catch (er) { toast(er.message); }
+  };
+  $('#ck-f', root).onsubmit = async (e) => {
+    e.preventDefault();
+    const inp = $('#ck-t', root); const text = inp.value.trim(); if (!text) return;
+    inp.value = '';
+    try { items.push(await api.addCheck(rootId, text, items.length)); draw(); } catch (er) { toast(er.message); inp.value = text; }
+  };
+}
+
+// rodadas de aprovação (pedidos de alteração e aprovações, da equipe e do cliente)
+async function roundsBlock(root, rootId) {
+  const box = $('#rounds', root);
+  try {
+    const list = (await api.comments(rootId)).filter((c) => c.kind === 'alteracao' || c.kind === 'aprovacao');
+    box.innerHTML = list.length ? list.map((c, i) => `<div class="round ${c.kind}">
+      <span class="rn">${i + 1}</span>
+      <div><b>${c.kind === 'aprovacao' ? 'Aprovado' : 'Alteração pedida'}${c.from_client ? ' pelo cliente' : ''}</b><small>${esc(c.from_client ? (c.author_name || 'Cliente') : firstName(person(c.user_id).name))} · ${ago(c.created_at)}</small>
+      ${c.kind === 'alteracao' ? `<p>${esc(c.body)}</p>` : ''}</div></div>`).join('') : '<p class="muted" style="font-size:13px;text-align:center;padding:12px">Nenhuma rodada de aprovação ainda.</p>';
+  } catch { box.innerHTML = ''; }
+}
+
+// ---------------------------------------------------------------------
 // Comentários da tarefa (equipe e cliente), atualizados em tempo real
 // ---------------------------------------------------------------------
 function commentsBlock(root, rootId) {
@@ -353,6 +444,7 @@ function commentsBlock(root, rootId) {
     let list = [];
     try { list = await api.comments(rootId); } catch { /* */ }
     $('#cm-n', root).textContent = list.length ? String(list.length) : '';
+    const tn = $('#tn-conversa', root); if (tn) tn.textContent = list.length || '';
     box.innerHTML = list.length ? list.map((c) => {
       const mine = c.user_id && c.user_id === state.me.id;
       const p = c.user_id ? person(c.user_id) : null;

@@ -465,6 +465,19 @@ end $$;
 
 
 
+-- ---------- Checklist de cada tarefa ----------
+create table if not exists public.task_checklist (
+  id         uuid primary key default gen_random_uuid(),
+  root_id    uuid not null,
+  text       text not null check (length(text) between 1 and 300),
+  done       boolean not null default false,
+  done_by    uuid references public.profiles(id) on delete set null,
+  position   int not null default 0,
+  created_by uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at timestamptz not null default now()
+);
+create index if not exists task_checklist_root on public.task_checklist (root_id, position);
+
 -- ---------- Agenda: reuniões, gravações e compromissos ----------
 create table if not exists public.events (
   id          uuid primary key default gen_random_uuid(),
@@ -894,6 +907,7 @@ alter table public.messages         enable row level security;
 alter table public.app_settings     enable row level security;
 alter table public.ai_chats         enable row level security;
 alter table public.events           enable row level security;
+alter table public.task_checklist   enable row level security;
 alter table public.ai_messages      enable row level security;
 
 drop policy if exists "perfis visiveis" on public.profiles;
@@ -978,6 +992,19 @@ create policy "editar clientes" on public.clients for update to authenticated
   using (public.is_manager()) with check (public.is_manager());
 
 -- anexos: quem vê a peça vê os anexos
+-- checklist: quem vê a peça vê e marca o checklist
+drop policy if exists "checklist: ver" on public.task_checklist;
+create policy "checklist: ver" on public.task_checklist for select to authenticated
+  using (public.is_reviewer() or exists (select 1 from public.tasks t where t.root_id = task_checklist.root_id and t.assigned_to = auth.uid()));
+drop policy if exists "checklist: criar" on public.task_checklist;
+create policy "checklist: criar" on public.task_checklist for insert to authenticated
+  with check (public.is_reviewer() or exists (select 1 from public.tasks t where t.root_id = task_checklist.root_id and t.assigned_to = auth.uid()));
+drop policy if exists "checklist: marcar" on public.task_checklist;
+create policy "checklist: marcar" on public.task_checklist for update to authenticated
+  using (public.is_reviewer() or exists (select 1 from public.tasks t where t.root_id = task_checklist.root_id and t.assigned_to = auth.uid()));
+drop policy if exists "checklist: apagar" on public.task_checklist;
+create policy "checklist: apagar" on public.task_checklist for delete to authenticated
+  using (public.is_reviewer() or created_by = auth.uid());
 drop policy if exists "ver anexos" on public.task_attachments;
 create policy "ver anexos" on public.task_attachments for select to authenticated
   using (public.is_reviewer() or exists (select 1 from public.tasks t where t.root_id = task_attachments.root_id and t.assigned_to = auth.uid()));
@@ -1039,6 +1066,7 @@ grant execute on function public.daily_rollover() to authenticated;
 grant execute on function public.set_member(uuid, text, text) to authenticated;
 grant select on public.app_settings to authenticated;
 grant select, insert, update, delete on public.events to authenticated;
+grant select, insert, update, delete on public.task_checklist to authenticated;
 grant select, update, delete on public.ai_chats to authenticated;
 grant select on public.ai_messages to authenticated;
 grant execute on function public.save_settings(jsonb) to authenticated;

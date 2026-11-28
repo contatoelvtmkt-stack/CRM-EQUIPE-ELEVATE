@@ -120,6 +120,10 @@ function supabaseApi() {
     },
     async review(id, action, note = '', stage = null) { ok(await sb.rpc('review_task', { p_id: id, p_action: action, p_note: note, p_stage: stage })); },
     async updateProfile(id, patch) { return ok(await sb.from('profiles').update(patch).eq('id', id).select().single()); },
+    async checklist(rootId) { return ok(await sb.from('task_checklist').select('*').eq('root_id', rootId).order('position').order('created_at')); },
+    async addCheck(rootId, text, position) { return ok(await sb.from('task_checklist').insert({ root_id: rootId, text, position }).select().single()); },
+    async setCheck(id, done) { return ok(await sb.from('task_checklist').update({ done, done_by: done ? await getUid() : null }).eq('id', id).select().single()); },
+    async deleteCheck(id) { ok(await sb.from('task_checklist').delete().eq('id', id)); },
     async events(from, to) { return ok(await sb.from('events').select('*').gte('starts_at', from).lt('starts_at', to).order('starts_at')); },
     async saveEvent(e) {
       const row = { ...e }; delete row.id;
@@ -353,7 +357,7 @@ function demoApi() {
     { id: uid(), user_id: 'u3', answer: 'devagar', created_at: iso(3600e3) },
     ...[1, 2, 3, 4, 5, 6].flatMap((d) => ['u3', 'u4', 'u5', 'u6'].map((u, i) => ({ id: uid(), user_id: u, answer: (d + i) % 3 ? 'ok' : 'devagar', created_at: iso(d * 86400e3 + i * 3600e3) })))
   ];
-  const aiChats = [], aiMsgs = [];
+  const aiChats = [], aiMsgs = [], checks = [];
   const at = (dayOffset, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + dayOffset); d.setHours(h, m, 0, 0); return d.toISOString(); };
   const events = [
     { id: uid(), title: 'Alinhamento semanal do time', kind: 'reuniao', starts_at: at(0, 10), ends_at: at(0, 11), client_id: null, attendees: ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'], private: false, location: '', description: 'Prioridades da semana.', meet_url: 'https://meet.google.com/', created_by: 'u2' },
@@ -521,6 +525,10 @@ function demoApi() {
       autoSchedule(x);
     },
     async updateProfile(id, patch) { const p = people.find((k) => k.id === id); Object.assign(p, patch); return wait(p); },
+    async checklist(rootId) { return wait(checks.filter((c) => c.root_id === rootId)); },
+    async addCheck(rootId, text, position) { const c = { id: uid(), root_id: rootId, text, position, done: false, created_by: me.id }; checks.push(c); return wait(c); },
+    async setCheck(id, done) { const c = checks.find((k) => k.id === id); Object.assign(c, { done, done_by: done ? me.id : null }); return wait(c); },
+    async deleteCheck(id) { checks.splice(checks.findIndex((k) => k.id === id), 1); },
     async events(from, to) { return wait(events.filter((e) => e.starts_at >= from && e.starts_at < to).sort((a, b) => a.starts_at.localeCompare(b.starts_at))); },
     async saveEvent(e) {
       if (e.id) { const x = events.find((k) => k.id === e.id); Object.assign(x, e); return wait(x); }

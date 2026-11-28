@@ -60,6 +60,7 @@ export const I = {
   moon: p('<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'),
   gear: p('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   down: p('<path d="M6 9l6 6 6-6"/>'),
+  trash: p('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
   spark: p('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>'),
   info: p('<rect x="3" y="3" width="18" height="18"/><path d="M12 11v6M12 7v1"/>'),
   search: p('<rect x="4" y="4" width="12" height="12"/><path d="M16 16l5 5"/>'),
@@ -166,7 +167,7 @@ window.addEventListener('scroll', hideTip, { passive: true });
 const SHEET_MODES = [['side', 'Metade da tela', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16"/><rect x="12" y="4" width="9" height="16" fill="currentColor" stroke="none" opacity=".5"/></svg>'],
   ['center', 'Janela no centro', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16"/><rect x="7" y="8" width="10" height="8" fill="currentColor" stroke="none" opacity=".5"/></svg>'],
   ['full', 'Tela cheia', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" fill="currentColor" fill-opacity=".5"/></svg>']];
-const sheetMode = () => { try { return localStorage.getItem('elvt-sheet-mode') || 'side'; } catch { return 'side'; } };
+const sheetMode = () => { try { return localStorage.getItem('elvt-sheet-mode2') || 'center'; } catch { return 'center'; } };
 export let sheetOpen = false;
 export function openSheet(html, bind, opts = {}) {
   hideTip();
@@ -181,7 +182,7 @@ export function openSheet(html, bind, opts = {}) {
     head.insertBefore(sw, head.lastElementChild);
     sw.onclick = (e) => {
       const b = e.target.closest('[data-mode]'); if (!b) return;
-      try { localStorage.setItem('elvt-sheet-mode', b.dataset.mode); } catch { /* */ }
+      try { localStorage.setItem('elvt-sheet-mode2', b.dataset.mode); } catch { /* */ }
       ['.overlay', '.sheet'].forEach((sel) => { const el = root.querySelector(sel); el.className = el.className.replace(/\bm-\w+/g, '').trim() + ' m-' + b.dataset.mode; });
       sw.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
     };

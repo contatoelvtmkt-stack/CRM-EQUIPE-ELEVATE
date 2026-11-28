@@ -465,6 +465,53 @@ end $$;
 
 
 
+-- ---------- Automações do Instagram (comentário/Direct → conversa automática) ----------
+create table if not exists public.automations (
+  id          uuid primary key default gen_random_uuid(),
+  client_id   uuid not null references public.clients(id) on delete cascade,
+  name        text not null check (length(name) between 1 and 120),
+  active      boolean not null default false,
+  trigger     jsonb not null default '{}'::jsonb,
+  flow        jsonb not null default '{"nodes":[]}'::jsonb,
+  created_by  uuid references public.profiles(id) on delete set null default auth.uid(),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists automations_client on public.automations (client_id);
+create table if not exists public.automation_runs (
+  id            uuid primary key default gen_random_uuid(),
+  automation_id uuid not null references public.automations(id) on delete cascade,
+  client_id     uuid references public.clients(id) on delete cascade,
+  igsid         text not null,
+  username      text,
+  source        text not null default 'comentario' check (source in ('comentario','direct','botao')),
+  comment_id    text,
+  media_id      text,
+  status        text not null default 'ativo' check (status in ('ativo','aguardando','concluido','humano','erro')),
+  node_id       text,
+  data          jsonb not null default '{}'::jsonb,
+  tags          text[] not null default '{}',
+  is_lead       boolean not null default false,
+  sold          boolean not null default false,
+  sale_value    numeric(12,2),
+  first_dm_at   timestamptz,
+  wait_until    timestamptz,
+  last_user_at  timestamptz,
+  started_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create index if not exists automation_runs_auto on public.automation_runs (automation_id, started_at desc);
+create index if not exists automation_runs_user on public.automation_runs (client_id, igsid, status);
+create table if not exists public.automation_events (
+  id            uuid primary key default gen_random_uuid(),
+  automation_id uuid not null references public.automations(id) on delete cascade,
+  run_id        uuid references public.automation_runs(id) on delete cascade,
+  kind          text not null check (kind in ('interacao','gatilho','dm','resposta','botao','lead','humano','erro','venda')),
+  detail        text not null default '',
+  created_at    timestamptz not null default now()
+);
+create index if not exists automation_events_auto on public.automation_events (automation_id, created_at);
+
 -- ---------- Google (Agenda/Meet e Drive): conexão de cada pessoa ----------
 -- os tokens ficam só no servidor (a função google-auth lê com a chave de serviço); ninguém lê pelo CRM
 create table if not exists public.google_tokens (
@@ -1033,6 +1080,9 @@ alter table public.onboarding_templates  enable row level security;
 alter table public.onboarding_forms      enable row level security;
 alter table public.onboarding_checklists enable row level security;
 alter table public.google_tokens    enable row level security;
+alter table public.automations      enable row level security;
+alter table public.automation_runs  enable row level security;
+alter table public.automation_events enable row level security;
 alter table public.ai_messages      enable row level security;
 
 drop policy if exists "perfis visiveis" on public.profiles;
@@ -1135,6 +1185,19 @@ drop policy if exists "onb checklist: gerir" on public.onboarding_checklists;
 create policy "onb checklist: gerir" on public.onboarding_checklists for all to authenticated
   using (public.is_manager() or (kind = 'cliente' and public.is_reviewer()) or profile_id = auth.uid())
   with check (public.is_manager() or (kind = 'cliente' and public.is_reviewer()) or profile_id = auth.uid());
+-- automações: produção/aprovação cria e acompanha; o robô (função ig-webhook) grava conversas e eventos
+drop policy if exists "auto: ver" on public.automations;
+create policy "auto: ver" on public.automations for select to authenticated using (public.is_reviewer());
+drop policy if exists "auto: gerir" on public.automations;
+create policy "auto: gerir" on public.automations for all to authenticated using (public.is_reviewer()) with check (public.is_reviewer());
+drop policy if exists "auto runs: ver" on public.automation_runs;
+create policy "auto runs: ver" on public.automation_runs for select to authenticated using (public.is_reviewer());
+drop policy if exists "auto runs: marcar venda" on public.automation_runs;
+create policy "auto runs: marcar venda" on public.automation_runs for update to authenticated using (public.is_reviewer()) with check (public.is_reviewer());
+drop policy if exists "auto eventos: ver" on public.automation_events;
+create policy "auto eventos: ver" on public.automation_events for select to authenticated using (public.is_reviewer());
+drop policy if exists "auto eventos: venda" on public.automation_events;
+create policy "auto eventos: venda" on public.automation_events for insert to authenticated with check (public.is_reviewer() and kind = 'venda');
 -- checklist: quem vê a peça vê e marca o checklist
 drop policy if exists "checklist: ver" on public.task_checklist;
 create policy "checklist: ver" on public.task_checklist for select to authenticated
@@ -1213,6 +1276,9 @@ grant select, insert, update, delete on public.task_checklist to authenticated;
 grant select, insert, update, delete on public.onboarding_templates, public.onboarding_forms, public.onboarding_checklists to authenticated;
 grant execute on function public.new_onboarding_form(uuid, uuid, int) to authenticated;
 grant execute on function public.google_status() to authenticated;
+grant select, insert, update, delete on public.automations to authenticated;
+grant select, update on public.automation_runs to authenticated;
+grant select, insert on public.automation_events to authenticated;
 grant execute on function public.google_disconnect() to authenticated;
 revoke all on public.google_tokens from anon, authenticated;
 grant execute on function public.get_onboarding(text) to anon, authenticated;

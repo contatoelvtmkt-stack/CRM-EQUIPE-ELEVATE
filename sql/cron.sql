@@ -57,3 +57,20 @@ select cron.schedule(
        timeout_milliseconds := 60000
      ) $$
 );
+
+-- Automações do Instagram: continua as conversas que estavam no "Esperar" (a cada minuto)
+do $$
+begin
+  perform cron.unschedule('ig-automacoes');
+exception when others then null;
+end $$;
+
+select cron.schedule(
+  'ig-automacoes',
+  '* * * * *',
+  $$ select net.http_post(
+       url := 'https://yzpxyiisadexrwplcljp.supabase.co/functions/v1/ig-webhook',
+       headers := '{"Content-Type": "application/json"}'::jsonb,
+       body := '{"tick": true}'::jsonb
+     ) $$
+);

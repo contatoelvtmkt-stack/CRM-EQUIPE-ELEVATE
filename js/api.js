@@ -120,6 +120,25 @@ function supabaseApi() {
     },
     async review(id, action, note = '', stage = null) { ok(await sb.rpc('review_task', { p_id: id, p_action: action, p_note: note, p_stage: stage })); },
     async updateProfile(id, patch) { return ok(await sb.from('profiles').update(patch).eq('id', id).select().single()); },
+    async automations() { return ok(await sb.from('automations').select('*').order('updated_at', { ascending: false })); },
+    async saveAutomation(a) {
+      const row = { client_id: a.client_id, name: a.name, active: !!a.active, trigger: a.trigger, flow: a.flow, updated_at: new Date().toISOString() };
+      return a.id ? ok(await sb.from('automations').update(row).eq('id', a.id).select().single()) : ok(await sb.from('automations').insert(row).select().single());
+    },
+    async deleteAutomation(id) { ok(await sb.from('automations').delete().eq('id', id)); },
+    async automationRuns(id) { return ok(await sb.from('automation_runs').select('*').eq('automation_id', id).order('started_at', { ascending: false }).limit(1000)); },
+    async automationEvents(id, since) { return ok(await sb.from('automation_events').select('kind,detail,created_at,run_id').eq('automation_id', id).gte('created_at', since).order('created_at').limit(10000)); },
+    async markSale(run, sold, value) {
+      const r = ok(await sb.from('automation_runs').update({ sold, sale_value: sold ? value : null }).eq('id', run.id).select().single());
+      if (sold) await sb.from('automation_events').insert({ automation_id: run.automation_id, run_id: run.id, kind: 'venda', detail: String(value || '') });
+      return r;
+    },
+    async igSubscribe(clientId) {
+      const { data, error } = await sb.functions.invoke('ig-webhook', { body: { action: 'subscribe', client_id: clientId } });
+      if (error) { let msg = error.message; try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch { /* */ } if (/Failed to send|FunctionsFetchError|not found/i.test(msg)) msg = 'A função "ig-webhook" ainda não foi publicada no Supabase.'; throw new Error(msg); }
+      if (data?.error) throw new Error(data.error);
+      return data;
+    },
     async googleStatus() { const r = await sb.rpc('google_status'); return r.error ? { connected: false, error: r.error.message } : r.data; },
     async google(body) {
       const { data, error } = await sb.functions.invoke('google-auth', { body });
@@ -384,6 +403,30 @@ function demoApi() {
     ...[1, 2, 3, 4, 5, 6].flatMap((d) => ['u3', 'u4', 'u5', 'u6'].map((u, i) => ({ id: uid(), user_id: u, answer: (d + i) % 3 ? 'ok' : 'devagar', created_at: iso(d * 86400e3 + i * 3600e3) })))
   ];
   const aiChats = [], aiMsgs = [], checks = [], onbT = [], onbF = [], onbC = [];
+  // automação de exemplo com 14 dias de conversas
+  const autos = [{ id: 'au1', client_id: 'c3', name: 'Reels do lançamento: e-book grátis', active: true, updated_at: new Date().toISOString(),
+    trigger: { source: 'comentario', keywords: ['ebook', 'quero'], match: 'contem', public_replies: ['Te mandei no direct! 📩', 'Corre lá no direct 😉'] },
+    flow: { nodes: [
+      { id: 'n1', type: 'seguir', text: 'Para receber o e-book, é só seguir o perfil e tocar no botão 😉', button: 'Já segui', yes: 'n2', no: 'n2' },
+      { id: 'n2', type: 'mensagem', text: 'Prontinho, {usuario}! Aqui está o seu e-book: cafegrao.com/ebook 📗', buttons: [{ title: 'Quero desconto', next: 'n3' }, { title: 'Só isso, obrigado', next: 'n6' }] },
+      { id: 'n3', type: 'pergunta', text: 'Me passa seu WhatsApp com DDD que eu te mando o cupom de 15%?', save_as: 'telefone' },
+      { id: 'n4', type: 'acao', kind: 'tag', value: 'cupom-15' },
+      { id: 'n5', type: 'humano', text: 'Anotado! O cupom chega em instantes ✅' },
+      { id: 'n6', type: 'fim' }
+    ] } }];
+  const aRuns = [], aEvents = [];
+  { let k = 0; const now = Date.now();
+    for (let d = 13; d >= 0; d--) for (let i = 0; i < 6 + ((d * 7) % 5); i++) {
+      const at = new Date(now - d * 864e5 - i * 3600e3).toISOString(); const id = 'r' + (++k);
+      const lead = k % 5 === 0, sold = k % 17 === 0;
+      aEvents.push({ automation_id: 'au1', kind: 'interacao', detail: 'comentario', created_at: at });
+      if (k % 6 === 0) continue;
+      aRuns.push({ id, automation_id: 'au1', client_id: 'c3', igsid: 'u' + k, username: ['ana.l', 'bruno_m', 'carla.s', 'dani', 'edu.r'][k % 5], source: k % 9 === 0 ? 'direct' : 'comentario', status: lead ? 'humano' : 'concluido', data: lead ? { telefone: '1198888' + String(1000 + k).slice(-4) } : {}, tags: lead ? ['cupom-15'] : [], is_lead: lead, sold, sale_value: sold ? 129.9 : null, first_dm_at: new Date(Date.parse(at) + 3000).toISOString(), started_at: at });
+      aEvents.push({ automation_id: 'au1', run_id: id, kind: 'gatilho', created_at: at }, { automation_id: 'au1', run_id: id, kind: 'dm', created_at: at });
+      aEvents.push({ automation_id: 'au1', run_id: id, kind: 'botao', detail: k % 3 ? 'Quero desconto' : 'Só isso, obrigado', created_at: at });
+      if (lead) aEvents.push({ automation_id: 'au1', run_id: id, kind: 'lead', created_at: at });
+      if (sold) aEvents.push({ automation_id: 'au1', run_id: id, kind: 'venda', detail: '129.9', created_at: at });
+    } }
   const at = (dayOffset, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + dayOffset); d.setHours(h, m, 0, 0); return d.toISOString(); };
   const events = [
     { id: uid(), title: 'Alinhamento semanal do time', kind: 'reuniao', starts_at: at(0, 10), ends_at: at(0, 11), client_id: null, attendees: ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'], private: false, location: '', description: 'Prioridades da semana.', meet_url: 'https://meet.google.com/', created_by: 'u2' },
@@ -551,6 +594,13 @@ function demoApi() {
       autoSchedule(x);
     },
     async updateProfile(id, patch) { const p = people.find((k) => k.id === id); Object.assign(p, patch); return wait(p); },
+    async automations() { return wait([...autos]); },
+    async saveAutomation(a) { if (a.id) { Object.assign(autos.find((x) => x.id === a.id), a, { updated_at: new Date().toISOString() }); return wait(a); } const x = { ...a, id: uid(), updated_at: new Date().toISOString() }; autos.unshift(x); return wait(x); },
+    async deleteAutomation(id) { autos.splice(autos.findIndex((x) => x.id === id), 1); },
+    async automationRuns(id) { return wait(aRuns.filter((r) => r.automation_id === id)); },
+    async automationEvents(id, since) { return wait(aEvents.filter((e) => e.automation_id === id && e.created_at >= since)); },
+    async markSale(run, sold, value) { const r = aRuns.find((x) => x.id === run.id); Object.assign(r, { sold, sale_value: sold ? value : null }); if (sold) aEvents.push({ automation_id: r.automation_id, run_id: r.id, kind: 'venda', detail: String(value), created_at: new Date().toISOString() }); return wait(r); },
+    async igSubscribe() { return wait({ ok: true }); },
     async googleStatus() { return wait({ connected: sessionStorage.getItem('demo-google') === '1', email: 'voce@gmail.com' }); },
     async google(body) {
       if (body.action === 'start') { sessionStorage.setItem('demo-google', '1'); return { url: body.return_to + (body.return_to.includes('?') ? '&' : '?') + 'google=ok' }; }

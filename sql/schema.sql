@@ -577,6 +577,9 @@ create table if not exists public.onboarding_forms (
   updated_at    timestamptz not null default now()
 );
 create index if not exists onboarding_forms_client on public.onboarding_forms (client_id, created_at desc);
+-- o mesmo formulário serve para pesquisas de satisfação
+alter table public.onboarding_templates add column if not exists kind text not null default 'onboarding';
+alter table public.onboarding_forms     add column if not exists kind text not null default 'onboarding';
 create table if not exists public.onboarding_checklists (
   id          uuid primary key default gen_random_uuid(),
   kind        text not null check (kind in ('cliente','funcionario')),
@@ -601,8 +604,8 @@ begin
   if not public.is_reviewer() then raise exception 'Sem permissão'; end if;
   select * into tpl from public.onboarding_templates where id = p_template;
   if tpl.id is null then raise exception 'Modelo não encontrado'; end if;
-  insert into public.onboarding_forms (template_id, client_id, name, steps, consent_text, expires_at)
-    values (tpl.id, p_client, tpl.name, tpl.steps, tpl.consent_text, now() + make_interval(days => greatest(1, least(coalesce(p_days, 7), 60))))
+  insert into public.onboarding_forms (template_id, client_id, name, steps, consent_text, kind, expires_at)
+    values (tpl.id, p_client, tpl.name, tpl.steps, tpl.consent_text, tpl.kind, now() + make_interval(days => greatest(1, least(coalesce(p_days, 7), 60))))
     returning * into f;
   return json_build_object('id', f.id, 'token', f.token, 'expires_at', f.expires_at);
 end $$;
@@ -633,7 +636,7 @@ begin
   select data->'company' into co from public.app_settings where id = 1;
   return json_build_object(
     'state', case when f.status = 'concluido' then 'concluido' when f.expires_at <= now() then 'expirado' else 'aberto' end,
-    'name', f.name, 'steps', f.steps, 'consent_text', f.consent_text, 'answers', f.answers, 'current_step', f.current_step,
+    'name', f.name, 'kind', f.kind, 'steps', f.steps, 'consent_text', f.consent_text, 'answers', f.answers, 'current_step', f.current_step,
     'expires_at', f.expires_at, 'client', json_build_object('name', c.name, 'logo_url', c.logo_url),
     'company', coalesce(co, '{}'::jsonb));
 end $$;
@@ -648,12 +651,12 @@ begin
   if f.status = 'concluido' then raise exception 'Este onboarding já foi finalizado'; end if;
   if f.expires_at <= now() then raise exception 'Este link expirou'; end if;
   if jsonb_typeof(coalesce(p_answers, '{}'::jsonb)) <> 'object' or length(p_answers::text) > 200000 then raise exception 'Respostas inválidas'; end if;
-  if p_finish and coalesce(trim(p_consent_name), '') = '' then raise exception 'Escreva seu nome para concordar com o uso das informações'; end if;
+  if p_finish and coalesce(trim(f.consent_text), '') <> '' and coalesce(trim(p_consent_name), '') = '' then raise exception 'Escreva seu nome para concordar com o uso das informações'; end if;
   update public.onboarding_forms set
     answers = f.answers || coalesce(p_answers, '{}'::jsonb),
     current_step = greatest(f.current_step, coalesce(p_step, 0)),
     status = case when p_finish then 'concluido' else 'aberto' end,
-    consent_name = case when p_finish then left(trim(p_consent_name), 120) else consent_name end,
+    consent_name = case when p_finish then nullif(left(trim(coalesce(p_consent_name, '')), 120), '') else consent_name end,
     consent_at = case when p_finish then now() else consent_at end,
     submitted_at = case when p_finish then now() else submitted_at end,
     updated_at = now()

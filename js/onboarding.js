@@ -5,14 +5,16 @@ import { I, state, $, esc, toast, face, firstName, person, clientName, clientCol
 
 const view = () => document.getElementById('view');
 const uidq = () => Math.random().toString(36).slice(2, 9);
-import { DEFAULT_TEMPLATE, q } from './onb-modelo.js';
-export { DEFAULT_TEMPLATE };
-export const Q_TYPES = { texto: 'Resposta curta', longo: 'Parágrafo', escolha: 'Uma opção', multipla: 'Várias opções', email: 'E-mail', telefone: 'Telefone', data: 'Data', arquivo: 'Arquivo / imagem' };
+import { DEFAULT_TEMPLATE, SURVEY_TEMPLATE, q } from './onb-modelo.js';
+export { DEFAULT_TEMPLATE, SURVEY_TEMPLATE };
+export const Q_TYPES = { estrelas: 'Estrelas (1 a 5)', nota: 'Nota de 0 a 10', texto: 'Resposta curta', longo: 'Parágrafo', escolha: 'Uma opção', multipla: 'Várias opções', email: 'E-mail', telefone: 'Telefone', data: 'Data', arquivo: 'Arquivo / imagem' };
 
 export const CHECK_DEFAULTS = {
   cliente: ['Contrato assinado', 'Primeiro pagamento confirmado', 'Formulário de onboarding respondido', 'Instagram e página do Facebook compartilhados com a Elevate', 'Conta de anúncios compartilhada', 'Pasta do cliente criada no Drive', 'Logo e identidade visual recebidos', 'Reunião de kickoff realizada', 'Grupo de WhatsApp criado', 'Planejamento do primeiro mês aprovado'],
   funcionario: ['Conta no CRM criada e função definida', 'E-mail, Drive e Meta Business liberados', 'Apresentação ao time', 'Leitura do manual da marca Elevate', 'Treinamento no CRM (Kanban, status do dia, aprovação)', 'Acompanhar uma entrega com a gestora', 'Primeira tarefa entregue']
 };
+const isPesq = (x) => (x?.kind || 'onboarding') === 'pesquisa';
+const kindOf = (x) => x?.kind || 'onboarding';
 export const onbUrl = (token) => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}onboarding.html?t=${token}${api.demo ? '&demo' : ''}`;
 
 let tab = 'forms';
@@ -36,7 +38,7 @@ export async function viewOnboarding(t) {
 
 // ---------- Formulários enviados ----------
 async function tabForms() {
-  const forms = await api.onbForms().catch((e) => { toast(e.message); return []; });
+  const forms = (await api.onbForms().catch((e) => { toast(e.message); return []; })).filter((f) => !isPesq(f));
   const stateOf = (f) => (f.status === 'concluido' ? ['ok', 'Concluído'] : new Date(f.expires_at) < new Date() ? ['exp', 'Link expirado'] : f.current_step ? ['and', `Respondendo · etapa ${f.current_step + 1} de ${f.steps.length}`] : ['env', 'Enviado']);
   $('#ob-body').innerHTML = `
     <div class="section-title"><h2>Formulários</h2><button class="btn btn-red btn-sm" id="ob-send2" style="width:auto">${I.send} Enviar para um cliente</button></div>
@@ -50,16 +52,17 @@ async function tabForms() {
   $('#ob-body').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) answersSheet(forms.find((f) => f.id === b.dataset.f)); };
 }
 
-async function sendSheet(preClient = '') {
-  let tpls = await api.onbTemplates().catch(() => []);
-  if (!tpls.length) { tpls = [await api.saveOnbTemplate(DEFAULT_TEMPLATE())]; }
+async function sendSheet(preClient = '', kind = 'onboarding', after = null) {
+  const pesq = kind === 'pesquisa';
+  let tpls = (await api.onbTemplates().catch(() => [])).filter((t) => kindOf(t) === kind);
+  if (!tpls.length) { tpls = [await api.saveOnbTemplate(pesq ? SURVEY_TEMPLATE() : DEFAULT_TEMPLATE())]; }
   openSheet(`
-    <div class="sheet-head"><div><small class="muted">Onboarding</small><h2>Enviar para um cliente</h2></div><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
+    <div class="sheet-head"><div><small class="muted">${pesq ? 'Pesquisa de satisfação' : 'Onboarding'}</small><h2>Enviar para um cliente</h2></div><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
     <form id="sf">
       <div class="field"><label>Para quem?</label>
-        <div class="seg" id="sf-mode"><button type="button" data-v="novo" class="${preClient ? '' : 'on'}">${I.plus} Cliente novo</button><button type="button" data-v="existente" class="${preClient ? 'on' : ''}">Cliente já cadastrado</button></div></div>
-      <div class="field" id="sf-new" ${preClient ? 'hidden' : ''}><label for="sf-n">Nome do cliente novo</label><input class="input" id="sf-n" maxlength="80" placeholder="Ex.: Clínica Vitta"><small class="muted">O cliente é criado no CRM (Clientes, Kanban, Agenda, Relatórios…) ao gerar o link.</small></div>
-      <div class="field" id="sf-old" ${preClient ? '' : 'hidden'}><label for="sf-c">Cliente</label><select class="input" id="sf-c"><option value="">Escolha…</option>${state.clients.map((c) => `<option value="${c.id}" ${preClient === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="seg" id="sf-mode"><button type="button" data-v="novo" class="${preClient || pesq ? '' : 'on'}">${I.plus} Cliente novo</button><button type="button" data-v="existente" class="${preClient || pesq ? 'on' : ''}">Cliente já cadastrado</button></div></div>
+      <div class="field" id="sf-new" ${preClient || pesq ? 'hidden' : ''}><label for="sf-n">Nome do cliente novo</label><input class="input" id="sf-n" maxlength="80" placeholder="Ex.: Clínica Vitta"><small class="muted">O cliente é criado no CRM (Clientes, Kanban, Agenda, Relatórios…) ao gerar o link.</small></div>
+      <div class="field" id="sf-old" ${preClient || pesq ? '' : 'hidden'}><label for="sf-c">Cliente</label><select class="input" id="sf-c"><option value="">Escolha…</option>${state.clients.map((c) => `<option value="${c.id}" ${preClient === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
       <div class="field"><label for="sf-t">Modelo</label><select class="input" id="sf-t" required>${tpls.map((t) => `<option value="${t.id}">${esc(t.name)} · ${t.steps.length} etapas</option>`).join('')}</select></div>
       <div class="field"><label for="sf-d">O link vale por</label><select class="input" id="sf-d">${[[3, '3 dias'], [7, '7 dias'], [15, '15 dias'], [30, '30 dias']].map(([v, l]) => `<option value="${v}" ${v === 7 ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="err" id="sf-err"></div>
@@ -67,7 +70,7 @@ async function sendSheet(preClient = '') {
     </form>
     <div id="sf-out"></div>`,
   (root) => {
-    let mode = preClient ? 'existente' : 'novo';
+    let mode = preClient || pesq ? 'existente' : 'novo';
     $('#sf-mode', root).onclick = (e) => {
       const b = e.target.closest('[data-v]'); if (!b) return; mode = b.dataset.v;
       root.querySelectorAll('#sf-mode button').forEach((x) => x.classList.toggle('on', x === b));
@@ -86,7 +89,7 @@ async function sendSheet(preClient = '') {
           if (mode === 'novo') { const nc = await api.createClient(newName); c = nc.id; state.clients = await api.clients(); }
           const r = await api.newOnbForm($('#sf-t', root).value, c, Number($('#sf-d', root).value));
           const url = onbUrl(r.token);
-          const msg = `Olá! Seja bem-vindo(a) à Elevate. Para começarmos, responda o nosso onboarding: ${url}`;
+          const msg = pesq ? `Olá! Queremos saber como está o nosso trabalho. Leva 1 minuto: ${url}` : `Olá! Seja bem-vindo(a) à Elevate. Para começarmos, responda o nosso onboarding: ${url}`;
           $('#sf', root).hidden = true;
           $('#sf-out', root).innerHTML = `<div class="ap-box info"><b>${I.check} Link criado</b><p>Envie para ${esc(clientName(c))}. As respostas ficam salvas aqui no CRM, etapa por etapa.</p></div>
             <input class="input" readonly value="${esc(url)}" id="sf-url" style="font-size:13px">
@@ -95,7 +98,7 @@ async function sendSheet(preClient = '') {
               <a class="btn btn-ghost btn-sm" style="width:100%;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(msg)}">WhatsApp</a>
               <a class="btn btn-ghost btn-sm" style="width:100%;text-decoration:none" target="_blank" rel="noopener" href="${esc(url)}">Abrir</a></div>`;
           $('#sf-copy', root).onclick = async () => { try { await navigator.clipboard.writeText(url); } catch { $('#sf-url', root).select(); document.execCommand('copy'); } toast('Link copiado!'); };
-          if (state.tab === 'onboarding' && tab === 'forms') tabForms();
+          if (after) after(); else if (state.tab === 'onboarding' && tab === 'forms') tabForms();
         } catch (er) { $('#sf-err', root).textContent = er.message; }
       });
     };
@@ -104,24 +107,26 @@ async function sendSheet(preClient = '') {
 
 function fmtAnswer(qq, v) {
   if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) return '<span class="muted">Sem resposta</span>';
+  if (qq.type === 'estrelas') return `<span class="stars-mini">${[1, 2, 3, 4, 5].map((k) => `<i class="${k <= Number(v) ? 'on' : ''}">★</i>`).join('')}</span> ${Number(v)}/5`;
+  if (qq.type === 'nota') return `<b>${Number(v)}</b>/10`;
   if (qq.type === 'arquivo') return (Array.isArray(v) ? v : [v]).map((f) => `<a href="${esc(f.url || f)}" target="_blank" rel="noopener">${I.file} ${esc(f.name || 'arquivo')}</a>`).join('<br>');
   if (Array.isArray(v)) return v.map((x) => `<span class="tag">${esc(x)}</span>`).join(' ');
   return esc(String(v)).replace(/\n/g, '<br>');
 }
 function exportHtml(f) {
   const rows = f.steps.map((st, i) => `<h2>${i + 1}. ${esc(st.title)}</h2>${st.questions.map((qq) => `<div class="q"><b>${esc(qq.label)}</b><p>${fmtAnswer(qq, f.answers?.[qq.id]).replace(/<svg[\s\S]*?<\/svg>/g, '')}</p></div>`).join('')}`).join('');
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Onboarding · ${esc(clientName(f.client_id))}</title>
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${isPesq(f) ? 'Pesquisa' : 'Onboarding'} · ${esc(clientName(f.client_id))}</title>
   <style>body{font-family:Arial,Helvetica,sans-serif;color:#181818;max-width:760px;margin:32px auto;padding:0 20px;line-height:1.5}
   header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #cc0000;padding-bottom:12px;margin-bottom:18px}
   h1{font-size:24px;margin:0}h2{font-size:17px;color:#cc0000;margin:24px 0 8px}.q{border-bottom:1px solid #ddd;padding:8px 0}.q b{display:block;font-size:13px;color:#555}.q p{margin:4px 0 0;font-size:14px}
   .tag{display:inline-block;border:1px solid #ccc;padding:1px 6px;margin:2px;font-size:12px}.muted{color:#999}.foot{margin-top:24px;font-size:12px;color:#555}a{color:#cc0000}</style></head>
   <body><header><div><small>${esc(f.name)}</small><h1>${esc(clientName(f.client_id) || 'Cliente')}</h1></div><img src="${location.origin}${location.pathname.replace(/[^/]*$/, '')}assets/img/logo-preto.svg" width="110" alt="Elevate"></header>
   ${rows}
-  <p class="foot">${f.status === 'concluido' ? `Finalizado em ${new Date(f.submitted_at || f.updated_at).toLocaleString('pt-BR')} · aceite de uso das informações por ${esc(f.consent_name || '')}${f.consent_at ? ' em ' + new Date(f.consent_at).toLocaleString('pt-BR') : ''}.` : 'Onboarding ainda não finalizado pelo cliente.'}</p></body></html>`;
+  <p class="foot">${f.status === 'concluido' ? `Finalizado em ${new Date(f.submitted_at || f.updated_at).toLocaleString('pt-BR')}${f.consent_name ? ` · aceite de uso das informações por ${esc(f.consent_name)}${f.consent_at ? ' em ' + new Date(f.consent_at).toLocaleString('pt-BR') : ''}` : ''}.` : 'Ainda não finalizado pelo cliente.'}</p></body></html>`;
 }
 function exportOnb(f, kind) {
   const html = exportHtml(f);
-  const name = `Onboarding - ${clientName(f.client_id) || 'cliente'}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w .-]+/g, '');
+  const name = `${isPesq(f) ? 'Pesquisa' : 'Onboarding'} - ${clientName(f.client_id) || 'cliente'}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w .-]+/g, '');
   if (kind === 'doc') {
     const blob = new Blob(['﻿', html], { type: 'application/msword' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.doc`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
@@ -132,13 +137,14 @@ function exportOnb(f, kind) {
   w.document.write(html.replace('</body>', '<script>window.onload=()=>setTimeout(()=>print(),300)<\/script></body>'));
   w.document.close();
 }
-function answersSheet(f) {
+function answersSheet(f, after = null) {
+  const refresh = () => (after ? after() : state.tab === 'onboarding' ? tabForms() : null);
   const url = onbUrl(f.token);
   const expired = new Date(f.expires_at) < new Date();
   openSheet(`
     <div class="sheet-head"><div><small class="muted">${esc(f.name)}</small><h2>${esc(clientName(f.client_id) || 'Cliente')}</h2></div><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
     <div class="ob-exp"><button class="btn btn-white btn-sm" id="an-pdf">${I.file} Exportar PDF</button><button class="btn btn-ghost btn-sm" id="an-doc">${I.file} Baixar Word (.doc)</button></div>
-    ${f.status === 'concluido' ? `<div class="ap-box info"><b>${I.check} Finalizado ${f.submitted_at ? ago(f.submitted_at) : ''}</b><p>Aceite de uso das informações por <b>${esc(f.consent_name || '')}</b>${f.consent_at ? ` em ${new Date(f.consent_at).toLocaleString('pt-BR')}` : ''}. As respostas ficam salvas no CRM.</p></div>`
+    ${f.status === 'concluido' ? `<div class="ap-box info"><b>${I.check} Finalizado ${f.submitted_at ? ago(f.submitted_at) : ''}</b><p>${f.consent_name ? `Aceite de uso das informações por <b>${esc(f.consent_name)}</b>${f.consent_at ? ` em ${new Date(f.consent_at).toLocaleString('pt-BR')}` : ''}. ` : ''}As respostas ficam salvas no CRM.</p></div>`
       : `<div class="ap-box warn"><b>${I.clock} ${expired ? 'O link expirou' : 'Aguardando o cliente'}</b><p>${expired ? 'Só o link expirou: as respostas já dadas continuam salvas aqui. Gere um novo link para o cliente terminar.' : `Link válido até ${new Date(f.expires_at).toLocaleDateString('pt-BR')}.`}</p>
         <div class="ob-exp" style="margin-top:10px">${expired ? '' : '<button class="btn btn-ghost btn-sm" id="an-copy">Copiar link</button>'}<button class="btn btn-ghost btn-sm" id="an-renew">Gerar novo link (7 dias)</button></div></div>`}
     ${f.steps.map((s, i) => `<section class="ob-ans"><h3><span>${i + 1}</span>${esc(s.title)}</h3>
@@ -156,17 +162,17 @@ function answersSheet(f) {
           const r = await api.renewOnbForm(f.id, 7);
           const nu = onbUrl(r.token);
           try { await navigator.clipboard.writeText(nu); toast('Novo link criado e copiado!'); } catch { toast('Novo link criado.'); }
-          close(); if (state.tab === 'onboarding') tabForms();
+          close(); refresh();
         } catch (er) { toast(er.message); }
       });
     };
-    const d = $('#an-del', root); if (d) d.onclick = async () => { if (!confirm('Excluir este formulário e todas as respostas? Isso não pode ser desfeito.')) return; try { await api.deleteOnbForm(f.id); close(); toast('Formulário excluído.'); if (state.tab === 'onboarding') tabForms(); } catch (er) { toast(er.message); } };
+    const d = $('#an-del', root); if (d) d.onclick = async () => { if (!confirm('Excluir este formulário e todas as respostas? Isso não pode ser desfeito.')) return; try { await api.deleteOnbForm(f.id); close(); toast('Formulário excluído.'); refresh(); } catch (er) { toast(er.message); } };
   });
 }
 
 // ---------- Modelos ----------
 async function tabModelos() {
-  const tpls = await api.onbTemplates().catch((e) => { toast(e.message); return []; });
+  const tpls = (await api.onbTemplates().catch((e) => { toast(e.message); return []; })).filter((t) => !isPesq(t));
   $('#ob-body').innerHTML = `
     <div class="section-title"><h2>Modelos de onboarding</h2><span class="ob-acts"><button class="btn btn-ghost btn-sm" id="tp-base" style="width:auto">${I.spark} Usar o modelo Elevate</button><button class="btn btn-red btn-sm" id="tp-new" style="width:auto">${I.plus} Criar do zero</button></span></div>
     ${tpls.length ? `<div class="cl-grid">${tpls.map((t) => `<div class="card ob-tpl rise">
@@ -184,7 +190,8 @@ async function tabModelos() {
   };
 }
 
-function builder(t) {
+function builder(t, after = null) {
+  const pesq = isPesq(t);
   t.steps.forEach((s) => s.questions.forEach((qq) => { qq.id = qq.id || uidq(); qq.options = qq.options || []; }));
   const draw = (root) => {
     $('#bd-steps', root).innerHTML = t.steps.map((s, si) => `
@@ -206,13 +213,13 @@ function builder(t) {
       </section>`).join('');
   };
   openSheet(`
-    <div class="sheet-head"><div><small class="muted">Modelo de onboarding</small><h2>${t.id ? 'Editar modelo' : 'Novo modelo'}</h2></div><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
+    <div class="sheet-head"><div><small class="muted">${pesq ? 'Modelo de pesquisa de satisfação' : 'Modelo de onboarding'}</small><h2>${t.id ? 'Editar modelo' : 'Novo modelo'}</h2></div><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
     <div class="field"><label for="bd-n">Nome do modelo</label><input class="input" id="bd-n" value="${esc(t.name)}" maxlength="120"></div>
     <div class="field"><label for="bd-d">Descrição (só a equipe vê)</label><input class="input" id="bd-d" value="${esc(t.description || '')}" maxlength="300"></div>
     <div class="section-title"><h2>Etapas</h2><span>cada etapa é uma tela para o cliente</span></div>
     <div id="bd-steps" class="bd-steps"></div>
     <button type="button" class="btn btn-white" id="bd-adds">${I.plus} Adicionar etapa</button>
-    <div class="field" style="margin-top:18px"><label for="bd-c">Texto de aceite (última tela)</label><textarea class="input" id="bd-c" rows="4" maxlength="2000">${esc(t.consent_text || '')}</textarea></div>
+    <div class="field" style="margin-top:18px"><label for="bd-c">${pesq ? 'Texto de aceite (opcional: deixe vazio para não pedir)' : 'Texto de aceite (última tela)'}</label><textarea class="input" id="bd-c" rows="4" maxlength="2000">${esc(t.consent_text || '')}</textarea></div>
     <div class="err" id="bd-err"></div>
     <div class="actions"><button class="btn btn-red" id="bd-save">Salvar modelo ${I.arrow}</button></div>`,
   (root, close) => {
@@ -244,9 +251,9 @@ function builder(t) {
       t.steps = t.steps.filter((s) => s.questions.length);
       if (!t.name) return ($('#bd-err', root).textContent = 'Dê um nome ao modelo.');
       if (!t.steps.length) return ($('#bd-err', root).textContent = 'Adicione pelo menos uma etapa com perguntas.');
-      if (!t.consent_text) return ($('#bd-err', root).textContent = 'Escreva o texto de aceite.');
+      if (!pesq && !t.consent_text) return ($('#bd-err', root).textContent = 'Escreva o texto de aceite.');
       busy(e.currentTarget, async () => {
-        try { await api.saveOnbTemplate(t); close(); toast('Modelo salvo.'); viewOnboarding('modelos'); } catch (er) { $('#bd-err', root).textContent = er.message; }
+        try { await api.saveOnbTemplate(t); close(); toast('Modelo salvo.'); if (after) after(); else viewOnboarding('modelos'); } catch (er) { $('#bd-err', root).textContent = er.message; }
       });
     };
   });
@@ -309,4 +316,4 @@ function checklistSheet(kind, s, row, after) {
   });
 }
 
-export { sendSheet as onboardingSendSheet };
+export { sendSheet as onboardingSendSheet, builder as formBuilder, answersSheet as formAnswersSheet, fmtAnswer, exportOnb };

@@ -1006,7 +1006,15 @@ async function reportShareSheet(r) {
 // =====================================================================
 // SATISFAÇÃO DOS CLIENTES (avaliações dos relatórios)
 // =====================================================================
+const satTabs = () => `<nav class="tabs rise" id="sat-tabs"><button data-t="avaliacoes" class="${state.satTab !== 'pesquisas' ? 'on' : ''}">Avaliações dos relatórios</button><button data-t="pesquisas" class="${state.satTab === 'pesquisas' ? 'on' : ''}">Pesquisas de satisfação</button></nav>`;
+function bindSatTabs() { const t = $('#sat-tabs'); if (t) t.onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) { state.satTab = b.dataset.t; viewSatisfacao(); } }; }
 export async function viewSatisfacao() {
+  if (state.satTab === 'pesquisas') {
+    view().innerHTML = `${topBar('Pesquisas e avaliações dos clientes', 'Satisfação', '')}<div class="page">${satTabs()}<div id="sv-box" style="margin-top:14px"><p class="muted">Carregando…</p></div></div>`;
+    bindSatTabs();
+    const { surveysPanel } = await import('./pesquisas.js');
+    return surveysPanel($('#sv-box'), viewSatisfacao);
+  }
   const [fbs, clients] = await Promise.all([api.feedbacks().catch(() => []), api.clients()]);
   state.clients = clients;
   const byClient = {};
@@ -1020,8 +1028,8 @@ export async function viewSatisfacao() {
   const fmtDT = (ts) => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(ts));
   const filter = state.satClient || '';
   const shown = fbs.filter((f) => !filter || f.client_id === filter);
-  view().innerHTML = `${topBar('Avaliações dos relatórios', 'Satisfação', '')}
-    <div class="page">
+  view().innerHTML = `${topBar('Pesquisas e avaliações dos clientes', 'Satisfação', '')}
+    <div class="page">${satTabs()}
       <div class="dash" style="margin-top:10px">
         <div class="col-a">
           <section class="hero rise" style="--i:1">
@@ -1054,7 +1062,7 @@ export async function viewSatisfacao() {
         </div>
       </div>
     </div>`;
-  bindCommon();
+  bindCommon(); bindSatTabs();
   view().querySelectorAll('[data-sc]').forEach((b) => (b.onclick = () => { state.satClient = state.satClient === b.dataset.sc ? '' : b.dataset.sc; viewSatisfacao(); }));
   const sa = $('#sc-all'); if (sa) sa.onclick = () => { state.satClient = ''; viewSatisfacao(); };
   $('#fb-list').onclick = async (e) => {

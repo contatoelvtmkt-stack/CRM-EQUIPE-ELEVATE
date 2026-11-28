@@ -15,3 +15,23 @@ export const DEFAULT_TEMPLATE = () => ({
     { title: 'Acessos e materiais', questions: [q0('@ do Instagram e site'), q0('Envie o logo e a identidade visual', 'arquivo', { required: false }), q0('Quem aprova os conteúdos? (nome e WhatsApp)', 'telefone')] }
   ]
 });
+
+// Modelo padrão de pesquisa de satisfação (uma tela, sem aceite)
+export const SURVEY_TEMPLATE = () => ({
+  kind: 'pesquisa',
+  name: 'Pesquisa de satisfação Elevate',
+  description: 'Avaliação rápida do trabalho no período.',
+  consent_text: '',
+  steps: [
+    { title: 'Como está o nosso trabalho?', questions: [
+      q0('Qual nota você dá para o trabalho da Elevate?', 'estrelas'),
+      q0('De 0 a 10, quanto você recomendaria a Elevate para um amigo?', 'nota'),
+      q0('O que podemos melhorar?', 'longo', { required: false })
+    ] },
+    { title: 'Mais detalhes', questions: [
+      q0('Como você avalia o atendimento?', 'estrelas'),
+      q0('Como você avalia a qualidade dos conteúdos?', 'estrelas'),
+      q0('Quer deixar um recado para a equipe?', 'longo', { required: false })
+    ] }
+  ]
+});

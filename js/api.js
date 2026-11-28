@@ -159,7 +159,7 @@ function supabaseApi() {
     },
     async onbTemplates() { return ok(await sb.from('onboarding_templates').select('*').order('updated_at', { ascending: false })); },
     async saveOnbTemplate(t) {
-      const row = { name: t.name, description: t.description || '', steps: t.steps, consent_text: t.consent_text || '', updated_at: new Date().toISOString() };
+      const row = { name: t.name, kind: t.kind || 'onboarding', description: t.description || '', steps: t.steps, consent_text: t.consent_text || '', updated_at: new Date().toISOString() };
       return t.id ? ok(await sb.from('onboarding_templates').update(row).eq('id', t.id).select().single()) : ok(await sb.from('onboarding_templates').insert(row).select().single());
     },
     async deleteOnbTemplate(id) { ok(await sb.from('onboarding_templates').delete().eq('id', id)); },
@@ -627,7 +627,7 @@ function demoApi() {
     async onbForms() { return wait([...onbF]); },
     async newOnbForm(templateId, clientId, days) {
       const tpl = onbT.find((x) => x.id === templateId);
-      const f = { id: uid(), template_id: templateId, client_id: clientId, name: tpl.name, steps: tpl.steps, consent_text: tpl.consent_text, token: 'demo', expires_at: new Date(Date.now() + days * 864e5).toISOString(), status: 'aberto', answers: {}, current_step: 0, created_at: new Date().toISOString(), created_by: me.id };
+      const f = { id: uid(), template_id: templateId, client_id: clientId, kind: tpl.kind || 'onboarding', name: tpl.name, steps: tpl.steps, consent_text: tpl.consent_text, token: 'demo', expires_at: new Date(Date.now() + days * 864e5).toISOString(), status: 'aberto', answers: {}, current_step: 0, created_at: new Date().toISOString(), created_by: me.id };
       onbF.unshift(f); return wait({ id: f.id, token: f.token, expires_at: f.expires_at });
     },
     async deleteOnbForm(id) { onbF.splice(onbF.findIndex((x) => x.id === id), 1); },

@@ -1399,3 +1399,5 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 .ig-post.on .ig-ck { background: #f08c2e; border-color: #f08c2e; color: #fff; }
 .ig-post:not(.on):hover img { opacity: .8; }
 .au-top .icon-btn { width: 40px; height: 40px; }
+.sv-filter { margin-top: 10px; } .sv-filter select { width: auto; min-width: 220px; height: 42px; font-size: 14px; border-radius: 999px; }
+.ob-row .stars-mini { flex: none; }

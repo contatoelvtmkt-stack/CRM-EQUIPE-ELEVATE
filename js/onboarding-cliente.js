@@ -1,6 +1,6 @@
 // Página pública do onboarding (cliente sem login): etapas com perguntas, salva a cada etapa e termina com o aceite
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { DEFAULT_TEMPLATE } from './onb-modelo.js';
+import { DEFAULT_TEMPLATE, SURVEY_TEMPLATE } from './onb-modelo.js';
 
 const qs = new URLSearchParams(location.search);
 const TOKEN = (qs.get('t') || '').trim();
@@ -16,7 +16,7 @@ const CLIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 3000); }
 
 async function load() {
-  if (DEMO) { const t = DEFAULT_TEMPLATE(); return { state: 'aberto', ...t, answers: {}, current_step: 0, client: { name: 'Café Grão' }, company: {} }; }
+  if (DEMO) { const t = qs.has('pesquisa') ? SURVEY_TEMPLATE() : DEFAULT_TEMPLATE(); return { state: 'aberto', ...t, answers: {}, current_step: 0, client: { name: 'Café Grão' }, company: {} }; }
   const { data, error } = await sb.rpc('get_onboarding', { p_token: TOKEN });
   if (error) throw new Error(error.message);
   return data;
@@ -47,6 +47,11 @@ function field(q) {
   const req = q.required ? ' <span class="red">*</span>' : '';
   const id = `q-${q.id}`;
   const lbl = `<label for="${id}" class="ob-q">${esc(q.label)}${req}</label>`;
+  if (q.type === 'estrelas') return `<fieldset class="field ob-rate" data-q="${q.id}" data-kind="estrelas"><legend class="ob-q">${esc(q.label)}${req}</legend>
+      <div class="ob-stars" role="radiogroup">${[1, 2, 3, 4, 5].map((n) => `<label class="${Number(v) >= n ? 'on' : ''}"><input type="radio" name="${id}" value="${n}" ${Number(v) === n ? 'checked' : ''}><span aria-hidden="true">★</span><i class="sr">${n} estrela${n > 1 ? 's' : ''}</i></label>`).join('')}</div></fieldset>`;
+  if (q.type === 'nota') return `<fieldset class="field ob-rate" data-q="${q.id}" data-kind="nota"><legend class="ob-q">${esc(q.label)}${req}</legend>
+      <div class="ob-nps">${[...Array(11)].map((_, n) => `<label class="${String(v) === String(n) ? 'on' : ''}"><input type="radio" name="${id}" value="${n}" ${String(v) === String(n) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>
+      <div class="ob-nps-l"><small>Nada provável</small><small>Muito provável</small></div></fieldset>`;
   switch (q.type) {
     case 'longo': return `<div class="field">${lbl}<textarea class="input" id="${id}" data-q="${q.id}" rows="4" maxlength="5000">${esc(v || '')}</textarea></div>`;
     case 'escolha': case 'multipla': {
@@ -69,6 +74,7 @@ function field(q) {
 function collect() {
   document.querySelectorAll('[data-q]').forEach((el) => {
     const id = el.dataset.q;
+    if (el.classList.contains('ob-rate')) { const c = el.querySelector('input:checked'); if (c) answers[id] = Number(c.value); return; }
     if (el.classList.contains('ob-opts')) {
       const vals = [...el.querySelectorAll('input:checked')].map((i) => i.value);
       answers[id] = el.dataset.multi === 'true' ? vals : (vals[0] || '');
@@ -79,28 +85,32 @@ const empty = (v) => v === undefined || v === null || v === '' || (Array.isArray
 
 function render() {
   const steps = D.steps;
-  const total = steps.length + 1;
-  const isConsent = step >= steps.length;
+  const hasConsent = !!String(D.consent_text || '').trim();
+  const total = steps.length + (hasConsent ? 1 : 0);
+  const isConsent = hasConsent && step >= steps.length;
+  const isLast = !hasConsent && step === steps.length - 1;
   const pct = Math.round((step / total) * 100);
   $('#ap').innerHTML = `${header()}
     <main class="ob-main rise">
-      <div class="ob-progress"><div class="ob-steps">${[...steps.map((s) => s.title), 'Concordar'].map((t, i) => `<i class="${i < step ? 'on' : i === step ? 'cur' : ''}" title="${esc(t)}"></i>`).join('')}</div>
+      <div class="ob-progress"><div class="ob-steps">${[...steps.map((s) => s.title), ...(hasConsent ? ['Concordar'] : [])].map((t, i) => `<i class="${i < step ? 'on' : i === step ? 'cur' : ''}" title="${esc(t)}"></i>`).join('')}</div>
         <span>Etapa ${Math.min(step + 1, total)} de ${total} · ${pct}%</span></div>
       <section class="card glow ob-card">
         ${isConsent ? `<h2>Quase lá!</h2><p class="ob-sub">Leia e concorde para finalizar.</p>
           <div class="ob-consent">${esc(D.consent_text).replace(/\n/g, '<br>')}</div>
           <label class="ob-agree"><input type="checkbox" id="ob-ok"><span>Li e concordo com o uso das informações.</span></label>
           <div class="field"><label for="ob-name" class="ob-q">Seu nome completo <span class="red">*</span></label><input class="input" id="ob-name" maxlength="120" autocomplete="name"></div>`
-        : `<h2>${esc(steps[step].title)}</h2><p class="ob-sub">${step === 0 ? `Olá, ${esc(D.client?.name || '')}! Leva poucos minutos. Suas respostas ficam salvas a cada etapa.` : 'Suas respostas ficam salvas a cada etapa.'}</p>
+        : `<h2>${esc(steps[step].title)}</h2><p class="ob-sub">${step === 0 ? (D.kind === 'pesquisa' ? `Olá, ${esc(D.client?.name || '')}! Sua opinião ajuda a Elevate a melhorar. Leva 1 minuto.` : `Olá, ${esc(D.client?.name || '')}! Leva poucos minutos. Suas respostas ficam salvas a cada etapa.`) : 'Suas respostas ficam salvas a cada etapa.'}</p>
           ${steps[step].questions.map(field).join('')}`}
         <p class="err" id="ob-err"></p>
         <div class="ob-nav">${step ? `<button class="btn btn-ghost" id="ob-back">${BACK} Voltar</button>` : '<span></span>'}
-          <button class="btn btn-red" id="ob-next">${isConsent ? 'Finalizar onboarding' : 'Próxima etapa'} ${ARROW}</button></div>
+          <button class="btn btn-red" id="ob-next">${isConsent || isLast ? (D.kind === 'pesquisa' ? 'Enviar respostas' : 'Finalizar onboarding') : 'Próxima etapa'} ${ARROW}</button></div>
       </section>
     </main>`;
   window.scrollTo(0, 0);
   const card = $('.ob-card');
   card.addEventListener('change', async (e) => {
+    const rt = e.target.closest('.ob-rate');
+    if (rt) { const val = Number(e.target.value); rt.querySelectorAll('label').forEach((l) => { const n = Number(l.querySelector('input').value); l.classList.toggle('on', rt.dataset.kind === 'estrelas' ? n <= val : n === val); }); }
     const o = e.target.closest('.ob-opt'); if (o) { const fs = o.closest('.ob-opts'); fs.querySelectorAll('.ob-opt').forEach((x) => x.classList.toggle('on', x.querySelector('input').checked)); }
     const up = e.target.dataset.up;
     if (up) {
@@ -134,13 +144,14 @@ function render() {
     if (miss.length) { $('#ob-err').textContent = `Responda: ${miss.map((m) => m.label).join(' · ')}`; return; }
     const part = Object.fromEntries(steps[step].questions.map((qq) => [qq.id, answers[qq.id] ?? '']));
     btn.disabled = true; btn.classList.add('loading');
+    if (isLast) { try { await save(part, step + 1, true, null); done(''); } catch (er) { $('#ob-err').textContent = er.message; btn.disabled = false; btn.classList.remove('loading'); } return; }
     try { await save(part, step + 1); step++; render(); } catch (er) { $('#ob-err').textContent = er.message; btn.disabled = false; btn.classList.remove('loading'); }
   };
 }
 
 function done(name) {
   $('#ap').innerHTML = `${header()}<main class="ap-done rise"><span class="ap-done-ic ok">${CHECK}</span>
-    <h2>Obrigado, ${esc(name.split(' ')[0])}!</h2><p>Recebemos o seu onboarding. A equipe ${esc(D.company?.name || 'Elevate')} já tem tudo o que precisa para começar.</p></main>`;
+    <h2>Obrigado${name ? ', ' + esc(name.split(' ')[0]) : ''}!</h2><p>${D.kind === 'pesquisa' ? `Recebemos a sua avaliação. Ela ajuda a equipe ${esc(D.company?.name || 'Elevate')} a melhorar cada vez mais.` : `Recebemos o seu onboarding. A equipe ${esc(D.company?.name || 'Elevate')} já tem tudo o que precisa para começar.`}</p></main>`;
 }
 function statusScreen(kind) {
   const msgs = {

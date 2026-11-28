@@ -61,7 +61,13 @@ const AGENTS: Record<string, { name: string; focus: string }> = {
 const canUseAgent = (role: string, agent: string) => role === 'admin' || role === 'gestora' || role === agent;
 
 const GUIA = `Como o CRM da Elevate funciona (use para ensinar a pessoa a usar a plataforma):
-- Hoje: as demandas do dia da pessoa. No fim do dia, cada demanda é marcada como Finalizada, Incompleta, Não realizada (com o motivo) ou fica Em alteração. O que não foi finalizado volta sozinho no dia seguinte.
+- Visão Geral: alertas, minhas demandas do dia, agenda do dia, metas e o time.
+- Agenda: reuniões, gravações, entregas, posts e datas comemorativas; cria Google Meet quando a pessoa conecta a conta Google.
+- Clientes: ficha completa de cada cliente (tarefas, agenda, relatórios, avaliações, onboarding, redes, pasta no Drive).
+- Onboarding: modelos de formulário em etapas, link temporário para o cliente responder e checklists de entrada de clientes e funcionários.
+- Agendar posts: calendário dos posts de todos os clientes. Redes conectadas: Instagram, Facebook e Meta Ads de cada cliente.
+- Automações: comentário ou Direct com palavra-chave → conversa automática no Direct, com resultados e funil.
+- Demandas do dia: No fim do dia, cada demanda é marcada como Finalizada, Incompleta, Não realizada (com o motivo) ou fica Em alteração. O que não foi finalizado volta sozinho no dia seguinte.
 - Painel: metas da empresa e o status do dia do time todo.
 - Kanban (Produção): etapas A fazer → Em alteração → Revisão interna → Revisão do cliente → Agendamento → Concluído. Arraste os cards entre as etapas. Na Revisão interna, "Aprovar e enviar ao cliente" gera um link para o cliente aprovar ou pedir alteração. Em Agendamento, "Confirmar agendamento" e "Publicar agora" publicam no Instagram vinculado.
 - Cada tarefa tem anexos, legenda, data e hora da postagem e comentários (inclusive os pedidos de alteração do cliente).

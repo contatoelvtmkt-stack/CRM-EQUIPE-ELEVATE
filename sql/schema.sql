@@ -465,6 +465,27 @@ end $$;
 
 
 
+-- ---------- Google (Agenda/Meet e Drive): conexão de cada pessoa ----------
+-- os tokens ficam só no servidor (a função google-auth lê com a chave de serviço); ninguém lê pelo CRM
+create table if not exists public.google_tokens (
+  user_id       uuid primary key references public.profiles(id) on delete cascade,
+  email         text,
+  refresh_token text not null,
+  scope         text not null default '',
+  connected_at  timestamptz not null default now()
+);
+alter table public.clients add column if not exists drive_folder_id text;
+alter table public.clients add column if not exists drive_folder_url text;
+create or replace function public.google_status() returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object('connected', exists (select 1 from public.google_tokens where user_id = auth.uid()),
+                           'email', (select email from public.google_tokens where user_id = auth.uid()))
+$$;
+create or replace function public.google_disconnect() returns void
+language sql security definer set search_path = public as $$
+  delete from public.google_tokens where user_id = auth.uid()
+$$;
+
 -- ---------- Onboarding: modelos, formulários com link temporário e checklists ----------
 create table if not exists public.onboarding_templates (
   id           uuid primary key default gen_random_uuid(),
@@ -1011,6 +1032,7 @@ alter table public.task_checklist   enable row level security;
 alter table public.onboarding_templates  enable row level security;
 alter table public.onboarding_forms      enable row level security;
 alter table public.onboarding_checklists enable row level security;
+alter table public.google_tokens    enable row level security;
 alter table public.ai_messages      enable row level security;
 
 drop policy if exists "perfis visiveis" on public.profiles;
@@ -1190,6 +1212,9 @@ grant select, insert, update, delete on public.events to authenticated;
 grant select, insert, update, delete on public.task_checklist to authenticated;
 grant select, insert, update, delete on public.onboarding_templates, public.onboarding_forms, public.onboarding_checklists to authenticated;
 grant execute on function public.new_onboarding_form(uuid, uuid, int) to authenticated;
+grant execute on function public.google_status() to authenticated;
+grant execute on function public.google_disconnect() to authenticated;
+revoke all on public.google_tokens from anon, authenticated;
 grant execute on function public.get_onboarding(text) to anon, authenticated;
 grant execute on function public.save_onboarding(text, jsonb, int, boolean, text) to anon, authenticated;
 grant execute on function public.onboarding_token_ok(text) to anon, authenticated;

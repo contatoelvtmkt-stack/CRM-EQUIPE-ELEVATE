@@ -120,6 +120,18 @@ function supabaseApi() {
     },
     async review(id, action, note = '', stage = null) { ok(await sb.rpc('review_task', { p_id: id, p_action: action, p_note: note, p_stage: stage })); },
     async updateProfile(id, patch) { return ok(await sb.from('profiles').update(patch).eq('id', id).select().single()); },
+    async googleStatus() { const r = await sb.rpc('google_status'); return r.error ? { connected: false, error: r.error.message } : r.data; },
+    async google(body) {
+      const { data, error } = await sb.functions.invoke('google-auth', { body });
+      if (error) {
+        let msg = error.message;
+        try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch { /* */ }
+        if (/Failed to send|FunctionsFetchError|not found/i.test(msg)) msg = 'A função "google-auth" ainda não foi publicada no Supabase.';
+        throw new Error(msg);
+      }
+      if (data?.error) throw new Error(data.error);
+      return data;
+    },
     async onbTemplates() { return ok(await sb.from('onboarding_templates').select('*').order('updated_at', { ascending: false })); },
     async saveOnbTemplate(t) {
       const row = { name: t.name, description: t.description || '', steps: t.steps, consent_text: t.consent_text || '', updated_at: new Date().toISOString() };
@@ -539,6 +551,14 @@ function demoApi() {
       autoSchedule(x);
     },
     async updateProfile(id, patch) { const p = people.find((k) => k.id === id); Object.assign(p, patch); return wait(p); },
+    async googleStatus() { return wait({ connected: sessionStorage.getItem('demo-google') === '1', email: 'voce@gmail.com' }); },
+    async google(body) {
+      if (body.action === 'start') { sessionStorage.setItem('demo-google', '1'); return { url: body.return_to + (body.return_to.includes('?') ? '&' : '?') + 'google=ok' }; }
+      if (body.action === 'disconnect') { sessionStorage.removeItem('demo-google'); return { ok: true }; }
+      if (body.action === 'meet') return wait({ meet_url: 'https://meet.google.com/abc-defg-hij', event_id: 'demo' });
+      if (body.action === 'drive_folder') { const c = clients.find((x) => x.id === body.client_id); c.drive_folder_url = c.drive_folder_url || 'https://drive.google.com/drive/'; return wait({ url: c.drive_folder_url }); }
+      return {};
+    },
     async onbTemplates() { return wait([...onbT]); },
     async saveOnbTemplate(t) { if (t.id) { Object.assign(onbT.find((x) => x.id === t.id), t, { updated_at: new Date().toISOString() }); return wait(t); } const x = { ...t, id: uid(), updated_at: new Date().toISOString() }; onbT.unshift(x); return wait(x); },
     async deleteOnbTemplate(id) { onbT.splice(onbT.findIndex((x) => x.id === id), 1); },

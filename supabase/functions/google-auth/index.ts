@@ -1,0 +1,173 @@
+// Supabase Edge Function: google-auth
+// Conecta a conta Google de cada pessoa do CRM (Agenda com Google Meet e Drive).
+//   CRM:    POST { action: 'start', return_to }           → { url }   (abre o login do Google)
+//   Google: GET  ?code=…&state=…                           → salva o acesso e volta para o CRM
+//   CRM:    POST { action: 'meet', event }                 → { meet_url, event_id, html_link }
+//   CRM:    POST { action: 'drive_folder', client_id }     → { url }   (cria/abre a pasta do cliente)
+//   CRM:    POST { action: 'disconnect' }
+//
+// Publicar: Supabase → Edge Functions → Deploy a new function → Via Editor → nome "google-auth"
+// Em "Details", desligue "Enforce JWT verification" (o Google volta sem login do Supabase; a função confere sozinha).
+// Secrets: GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET (Google Cloud → APIs e serviços → Credenciais → ID do cliente OAuth).
+
+const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
+const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ||
+  (() => { try { return JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default ?? ''; } catch { return ''; } })();
+const CID = Deno.env.get('GOOGLE_CLIENT_ID') ?? '';
+const CSECRET = Deno.env.get('GOOGLE_CLIENT_SECRET') ?? '';
+const REDIRECT = `${URL_}/functions/v1/google-auth`;
+const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/drive.file'];
+// só volta para endereços do próprio CRM
+const ALLOWED = [/^https:\/\/crm-equipe-elevate\.vercel\.app\//, /^https:\/\/[a-z0-9-]+\.github\.io\//, /^https:\/\/[a-z0-9-]+-[a-z0-9-]+\.vercel\.app\//, /^http:\/\/localhost(:\d+)?\//];
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+type Obj = Record<string, any>;
+
+// ---------- banco ----------
+const dbHeaders = (extra: Record<string, string> = {}) => ({
+  apikey: KEY, ...(KEY.startsWith('eyJ') ? { Authorization: `Bearer ${KEY}` } : {}), 'Content-Type': 'application/json', ...extra
+});
+async function db(path: string, init: RequestInit = {}) {
+  const r = await fetch(`${URL_}/rest/v1/${path}`, { ...init, headers: dbHeaders((init.headers as Record<string, string>) ?? {}) });
+  const t = await r.text();
+  if (!r.ok) throw new Error(`Banco: ${t}`);
+  return t ? JSON.parse(t) : null;
+}
+async function caller(req: Request): Promise<Obj | null> {
+  const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+  if (!jwt || !jwt.startsWith('eyJ')) return null;
+  const u = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: KEY, Authorization: `Bearer ${jwt}` } });
+  if (!u.ok) return null;
+  const { id } = await u.json();
+  const [p] = await db(`profiles?id=eq.${id}&select=id,name,role,active,removed_at`);
+  return p && p.active !== false && !p.removed_at && p.role !== 'pendente' ? p : null;
+}
+
+// ---------- estado assinado (protege o retorno do Google) ----------
+const enc = new TextEncoder();
+const b64u = (buf: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromB64u = (s: string) => atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+async function hmac(data: string) {
+  const k = await crypto.subtle.importKey('raw', enc.encode(CSECRET + KEY.slice(0, 16)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return b64u(await crypto.subtle.sign('HMAC', k, enc.encode(data)));
+}
+async function signState(o: Obj) { const p = b64u(enc.encode(JSON.stringify(o))); return `${p}.${await hmac(p)}`; }
+async function readState(s: string): Promise<Obj | null> {
+  const [p, sig] = (s || '').split('.');
+  if (!p || !sig || sig !== await hmac(p)) return null;
+  const o = JSON.parse(fromB64u(p));
+  return Date.now() - o.t > 15 * 60e3 ? null : o;
+}
+
+// ---------- Google ----------
+async function accessToken(userId: string) {
+  const [row] = await db(`google_tokens?user_id=eq.${userId}&select=refresh_token`);
+  if (!row) throw new Error('Conecte sua conta Google primeiro (Agenda → Conectar Google).');
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: CID, client_secret: CSECRET, refresh_token: row.refresh_token, grant_type: 'refresh_token' })
+  });
+  const d = await r.json();
+  if (!r.ok) {
+    if (d.error === 'invalid_grant') { await db(`google_tokens?user_id=eq.${userId}`, { method: 'DELETE' }); throw new Error('O acesso ao Google expirou. Conecte de novo na Agenda.'); }
+    throw new Error(d.error_description || d.error || 'Erro no Google');
+  }
+  return d.access_token as string;
+}
+async function g(token: string, url: string, init: RequestInit = {}) {
+  const r = await fetch(url, { ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error?.message || `Erro ${r.status} no Google`);
+  return d;
+}
+
+async function callback(url: URL) {
+  const st = await readState(url.searchParams.get('state') ?? '');
+  const back = (q: string) => Response.redirect(`${st?.r || 'https://crm-equipe-elevate.vercel.app/'}${(st?.r || '').includes('?') ? '&' : '?'}${q}`, 302);
+  if (!st) return new Response('Link de conexão inválido ou expirado. Volte ao CRM e tente de novo.', { status: 400 });
+  if (url.searchParams.get('error')) return back('google=cancelado');
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ code: url.searchParams.get('code') ?? '', client_id: CID, client_secret: CSECRET, redirect_uri: REDIRECT, grant_type: 'authorization_code' })
+  });
+  const d = await r.json();
+  if (!r.ok) return back('google=erro');
+  let email = '';
+  try { email = JSON.parse(fromB64u(String(d.id_token).split('.')[1])).email ?? ''; } catch { /* sem e-mail */ }
+  if (!d.refresh_token) {
+    // já autorizado antes: mantém o token salvo
+    const [old] = await db(`google_tokens?user_id=eq.${st.u}&select=user_id`);
+    if (!old) return back('google=sem_permissao');
+    await db(`google_tokens?user_id=eq.${st.u}`, { method: 'PATCH', body: JSON.stringify({ email, scope: d.scope ?? '' }) });
+    return back('google=ok');
+  }
+  await db('google_tokens', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ user_id: st.u, email, refresh_token: d.refresh_token, scope: d.scope ?? '', connected_at: new Date().toISOString() }) });
+  return back('google=ok');
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  try {
+    if (!CID || !CSECRET) return json({ error: 'Falta configurar GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET nos Secrets do Supabase.' }, 500);
+    const url = new URL(req.url);
+    if (req.method === 'GET') return await callback(url);
+
+    const me = await caller(req);
+    if (!me) return json({ error: 'Entre no CRM para conectar o Google.' }, 401);
+    const body = await req.json().catch(() => ({}));
+
+    if (body.action === 'start') {
+      const r = String(body.return_to || '');
+      if (!ALLOWED.some((re) => re.test(r))) return json({ error: 'Endereço de retorno não permitido.' }, 400);
+      const state = await signState({ u: me.id, r, t: Date.now() });
+      const q = new URLSearchParams({ client_id: CID, redirect_uri: REDIRECT, response_type: 'code', scope: SCOPES.join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state });
+      return json({ url: `https://accounts.google.com/o/oauth2/v2/auth?${q}` });
+    }
+    if (body.action === 'disconnect') {
+      const [row] = await db(`google_tokens?user_id=eq.${me.id}&select=refresh_token`);
+      if (row) await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(row.refresh_token)}`, { method: 'POST' }).catch(() => {});
+      await db(`google_tokens?user_id=eq.${me.id}`, { method: 'DELETE' });
+      return json({ ok: true });
+    }
+    if (body.action === 'meet') {
+      const ev = body.event ?? {};
+      const token = await accessToken(me.id);
+      const ids: string[] = Array.isArray(ev.attendees) ? ev.attendees : [];
+      const people = ids.length ? await db(`profiles?id=in.(${ids.map(encodeURIComponent).join(',')})&select=email`) : [];
+      const created = await g(token, 'https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all', {
+        method: 'POST',
+        body: JSON.stringify({
+          summary: String(ev.title || 'Reunião').slice(0, 200),
+          description: String(ev.description || '').slice(0, 4000),
+          location: String(ev.location || ''),
+          start: ev.all_day ? { date: String(ev.starts_at).slice(0, 10) } : { dateTime: ev.starts_at, timeZone: 'America/Sao_Paulo' },
+          end: ev.all_day ? { date: String(ev.ends_at).slice(0, 10) } : { dateTime: ev.ends_at || ev.starts_at, timeZone: 'America/Sao_Paulo' },
+          attendees: people.filter((p: Obj) => p.email).map((p: Obj) => ({ email: p.email })),
+          conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } }
+        })
+      });
+      return json({ meet_url: created.hangoutLink ?? null, event_id: created.id, html_link: created.htmlLink });
+    }
+    if (body.action === 'drive_folder') {
+      if (!['admin', 'gestora', 'social_media'].includes(me.role)) return json({ error: 'Sem permissão.' }, 403);
+      const [c] = await db(`clients?id=eq.${encodeURIComponent(body.client_id)}&select=id,name,drive_folder_id,drive_folder_url`);
+      if (!c) return json({ error: 'Cliente não encontrado.' }, 404);
+      if (c.drive_folder_url) return json({ url: c.drive_folder_url, id: c.drive_folder_id });
+      const token = await accessToken(me.id);
+      const f = await g(token, 'https://www.googleapis.com/drive/v3/files?fields=id,webViewLink', {
+        method: 'POST', body: JSON.stringify({ name: `Elevate · ${c.name}`, mimeType: 'application/vnd.google-apps.folder' })
+      });
+      await db(`clients?id=eq.${c.id}`, { method: 'PATCH', body: JSON.stringify({ drive_folder_id: f.id, drive_folder_url: f.webViewLink }) });
+      return json({ url: f.webViewLink, id: f.id });
+    }
+    return json({ error: 'Ação desconhecida.' }, 400);
+  } catch (e) {
+    return json({ error: (e as Error).message }, 500);
+  }
+});

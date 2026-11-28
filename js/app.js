@@ -5,6 +5,7 @@ import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, RO
 import { viewConfig } from './settings.js';
 import { mountJeremias, viewIA } from './jeremias.js';
 import { viewAgenda } from './agenda.js';
+import { google } from './google.js';
 import { viewClientes } from './clientes.js';
 import { viewPosts, viewRedes } from './posts.js';
 import { viewOnboarding } from './onboarding.js';
@@ -61,6 +62,7 @@ async function enter() {
   if (state.me.role === 'pendente' || state.me.active === false) { renderWaiting(); return; }
   await api.rollover().catch(() => {});
   [state.me, state.people, state.clients, state.settings] = await Promise.all([api.me(), api.profiles(), api.clients().catch(() => []), api.settings().catch(() => ({}))]);
+  await google.load();
   state.tab = readTab() || 'visao';
   render();
   setTimeout(maybeJeremias, 4000);

@@ -1,7 +1,7 @@
 // Clientes: escolher um cliente e ver tudo sobre ele no CRM
 import { api, todayBR, addDays } from './api.js';
 import {
-  I, STAGE, state, $, esc, toast, face, person, firstName, clientColor, isReviewer, isManager, fmtShort, ago, emptyBox
+  I, STAGE, state, $, esc, toast, busy, face, person, firstName, clientColor, isReviewer, isManager, fmtShort, ago, emptyBox
 } from './ui.js';
 import { taskSheet } from './tasks.js';
 import { clientSheet, brl, LOGO, isAdsTeam } from './admin.js';
@@ -9,6 +9,7 @@ import { openReport, starsHtml } from './views.js';
 import { periodLabel } from './report.js';
 import { eventSheet, EV_KINDS } from './agenda.js';
 import { onboardingSendSheet, onbUrl } from './onboarding.js';
+import { google } from './google.js';
 
 const view = () => document.getElementById('view');
 const TZ = 'America/Sao_Paulo';
@@ -90,7 +91,8 @@ async function clientePage(id) {
         ${logo(c, 72)}
         <div class="info"><small>Cliente</small><h1>${esc(c.name)}</h1>
           <span class="muted">${c.ig_username || c.instagram ? '@' + esc(c.ig_username || c.instagram) : 'Instagram não vinculado'}${c.fb_page_name ? ` · ${esc(c.fb_page_name)}` : ''}</span></div>
-        ${isManager() ? `<button class="btn btn-white btn-sm" id="cl-edit">${I.pencil} Editar</button>` : ''}
+        <div class="cl-head-a">${c.drive_folder_url ? `<a class="btn btn-ghost btn-sm" href="${esc(c.drive_folder_url)}" target="_blank" rel="noopener">${google.logo} Pasta no Drive</a>` : isReviewer() ? `<button class="btn btn-ghost btn-sm" id="cl-drive">${google.logo} Criar pasta no Drive</button>` : ''}
+        ${isManager() ? `<button class="btn btn-white btn-sm" id="cl-edit">${I.pencil} Editar</button>` : ''}</div>
       </header>
       <div class="cl-kpis">
         <div class="card kp"><small>Em aberto</small><b>${openT.length}</b></div>
@@ -137,6 +139,13 @@ async function clientePage(id) {
   drawBody();
   $('#cl-back').onclick = () => { state.clientId = null; viewClientes(); };
   $('#cl-tabs').onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; tab = b.dataset.t; view().querySelectorAll('#cl-tabs button').forEach((x) => x.classList.toggle('on', x === b)); drawBody(); };
+  const dv = $('#cl-drive');
+  if (dv) dv.onclick = () => {
+    if (!google.connected()) { if (confirm('Para criar a pasta, conecte sua conta Google. Conectar agora?')) google.connect(); return; }
+    busy(dv, async () => {
+      try { const r = await google.driveFolder(id); state.clients = await api.clients(); window.open(r.url, '_blank', 'noopener'); toast('Pasta criada no seu Drive.'); clientePage(id); } catch (er) { toast(er.message); }
+    });
+  };
   const ed = $('#cl-edit'); if (ed) ed.onclick = () => clientSheet(c, async () => { state.clients = await api.clients(); clientePage(id); });
   $('#cl-body').onclick = async (e) => {
     if (e.target.closest('a')) return;

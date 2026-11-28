@@ -281,6 +281,17 @@ Deno.serve(async (req) => {
   try { body = JSON.parse(raw || '{}'); } catch { return json({ error: 'JSON inválido' }, 400); }
   try {
     if (body.tick) return json({ ok: true, continuadas: await tick() });
+    if (body.action === 'media') {
+      // últimas publicações do Instagram do cliente, para escolher em quais a automação vale
+      const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+      const u = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: KEY, Authorization: `Bearer ${jwt}` } });
+      if (!u.ok) return json({ error: 'Entre no CRM.' }, 401);
+      const [c] = await db(`clients?id=eq.${encodeURIComponent(body.client_id)}&select=ig_user_id,fb_page_id`);
+      if (!c?.ig_user_id) return json({ error: 'Este cliente ainda não tem o Instagram vinculado (Redes conectadas).' }, 400);
+      const token = c.fb_page_id ? await pageToken(c.fb_page_id).catch(() => META) : META;
+      const d = await graph(token, `/${c.ig_user_id}/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,comments_count&limit=30${body.after ? `&after=${encodeURIComponent(body.after)}` : ''}`);
+      return json({ media: d.data ?? [], after: d.paging?.cursors?.after ?? null });
+    }
     if (body.action === 'subscribe') {
       // liga o envio de eventos da página do cliente para o app (o CRM chama com login)
       const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');

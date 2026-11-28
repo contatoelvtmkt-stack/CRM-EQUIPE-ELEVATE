@@ -133,6 +133,12 @@ function supabaseApi() {
       if (sold) await sb.from('automation_events').insert({ automation_id: run.automation_id, run_id: run.id, kind: 'venda', detail: String(value || '') });
       return r;
     },
+    async igMedia(clientId, after) {
+      const { data, error } = await sb.functions.invoke('ig-webhook', { body: { action: 'media', client_id: clientId, after } });
+      if (error) { let msg = error.message; try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch { /* */ } if (/Failed to send|FunctionsFetchError|not found/i.test(msg)) msg = 'A função "ig-webhook" ainda não foi publicada no Supabase.'; throw new Error(msg); }
+      if (data?.error) throw new Error(data.error);
+      return data;
+    },
     async igSubscribe(clientId) {
       const { data, error } = await sb.functions.invoke('ig-webhook', { body: { action: 'subscribe', client_id: clientId } });
       if (error) { let msg = error.message; try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch { /* */ } if (/Failed to send|FunctionsFetchError|not found/i.test(msg)) msg = 'A função "ig-webhook" ainda não foi publicada no Supabase.'; throw new Error(msg); }
@@ -602,6 +608,11 @@ function demoApi() {
     async automationEvents(id, since) { return wait(aEvents.filter((e) => e.automation_id === id && e.created_at >= since)); },
     async markSale(run, sold, value) { const r = aRuns.find((x) => x.id === run.id); Object.assign(r, { sold, sale_value: sold ? value : null }); if (sold) aEvents.push({ automation_id: r.automation_id, run_id: r.id, kind: 'venda', detail: String(value), created_at: new Date().toISOString() }); return wait(r); },
     async igSubscribe() { return wait({ ok: true }); },
+    async igMedia() {
+      const caps = ['Reels do lançamento: comente EBOOK e receba grátis', 'Bastidores do fim de semana', 'Promoção de feriado', 'Conheça nossas suítes', 'Café da manhã com vista', 'Depoimento de hóspede', 'Roteiro: 5 praias', 'Pôr do sol'];
+      const imgs = ['assets/img/og-elevate.jpg', 'assets/img/bg-branco.jpg', 'assets/img/icon-512.png'];
+      return wait({ media: caps.map((c, i) => ({ id: 'M' + (i + 1), caption: c, media_type: i % 3 === 0 ? 'VIDEO' : i % 3 === 1 ? 'CAROUSEL_ALBUM' : 'IMAGE', thumbnail_url: imgs[i % 3], media_url: imgs[i % 3], permalink: 'https://www.instagram.com/', timestamp: new Date(Date.now() - i * 2.5 * 864e5).toISOString(), comments_count: 40 - i * 4 })), after: null });
+    },
     async googleStatus() { return wait({ connected: sessionStorage.getItem('demo-google') === '1', email: 'agencia@elevate.com' }); },
     async google(body) {
       if (body.action === 'start') { sessionStorage.setItem('demo-google', '1'); return { url: body.return_to + (body.return_to.includes('?') ? '&' : '?') + 'google=ok' }; }

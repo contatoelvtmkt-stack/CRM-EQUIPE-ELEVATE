@@ -39,7 +39,7 @@ export async function viewAutomacoes() {
         <div class="card au-card rise" style="--i:${i};--cc:${clientColor(c) || 'var(--line-hi)'}">
           <div class="au-card-h"><span class="au-dot ${a.active ? 'on' : ''}"></span><div><b>${esc(a.name)}</b><small>${esc(clientName(a.client_id) || 'Cliente')}${c?.ig_username ? ' · @' + esc(c.ig_username) : ''}</small></div>
             <label class="sw" title="${a.active ? 'Ativa' : 'Pausada'}"><input type="checkbox" data-tg="${a.id}" ${a.active ? 'checked' : ''} aria-label="Ativar automação"><i aria-hidden="true"></i></label></div>
-          <div class="au-kw">${(a.trigger?.keywords || []).map((k) => `<span class="tag">${esc(k)}</span>`).join('') || '<span class="muted">qualquer comentário</span>'}<span class="muted">· ${{ comentario: 'comentários', direct: 'Direct', ambos: 'comentários e Direct' }[a.trigger?.source || 'comentario']}</span></div>
+          <div class="au-kw">${(a.trigger?.keywords || []).map((k) => `<span class="tag">${esc(k)}</span>`).join('') || '<span class="muted">qualquer comentário</span>'}<span class="muted">· ${{ comentario: 'comentários', direct: 'Direct', ambos: 'comentários e Direct' }[a.trigger?.source || 'comentario']} · ${(a.trigger?.posts || []).length ? `${a.trigger.posts.length} publicaç${a.trigger.posts.length > 1 ? 'ões' : 'ão'}` : 'todas as publicações'}</span></div>
           <div class="au-nums"><span><b>${s.inter}</b>interações</span><span><b>${s.dms}</b>Direct enviados</span><span><b>${s.leads}</b>leads</span>${s.human ? `<span class="hot"><b>${s.human}</b>para atender</span>` : ''}</div>
           <div class="au-acts"><button class="btn btn-white btn-sm" data-res="${a.id}">Resultados</button><button class="btn btn-ghost btn-sm" data-ed="${a.id}">${I.pencil} Editar fluxo</button></div>
         </div>`; }).join('')}</div>`
@@ -108,6 +108,7 @@ function builder(a) {
         <select class="input" id="fl-client" aria-label="Cliente">${state.clients.map((c) => `<option value="${c.id}" ${a.client_id === c.id ? 'selected' : ''}>${esc(c.name)}${c.ig_user_id ? '' : ' (Instagram não vinculado)'}</option>`).join('')}</select>
         <label class="ag-ck"><input type="checkbox" id="fl-active" ${a.active ? 'checked' : ''}> Ativa</label>
         <button class="btn btn-red btn-sm" id="fl-save">Salvar</button>
+        ${a.id ? `<button class="icon-btn" id="fl-del" aria-label="Excluir automação" title="Excluir automação">${I.trash}</button>` : ''}
       </div>
       <div class="fl-palette rise">${Object.entries(NODE_TYPES).map(([k, [l, c]]) => `<button type="button" class="fl-chip" data-add="${k}" style="--nc:${c}" title="${NODE_TYPES[k][2]}">${l}</button>`).join('')}</div>
       <div class="au-cols">
@@ -118,7 +119,9 @@ function builder(a) {
               <label class="fl-l">a palavra <select class="input" id="tr-match"><option value="contem" ${a.trigger.match !== 'exata' ? 'selected' : ''}>contém</option><option value="exata" ${a.trigger.match === 'exata' ? 'selected' : ''}>é exatamente</option></select></label></div>
             <label class="fl-l">Palavras-chave (separe por vírgula) <input class="input" id="tr-kw" value="${esc((a.trigger.keywords || []).join(', '))}" placeholder="ebook, quero, link"></label>
             <label class="fl-l">Respostas públicas no comentário (uma por linha, sorteada) <textarea class="input" id="tr-rep" rows="2">${esc((a.trigger.public_replies || []).join('\n'))}</textarea></label>
-            <label class="fl-l">Só nestes posts (IDs, opcional) <input class="input" id="tr-posts" value="${esc((a.trigger.posts || []).join(', '))}" placeholder="vazio = todos os posts"></label>
+            <div class="fl-l">Em quais publicações?
+              <div class="seg" id="tr-scope"><button type="button" data-v="todas" class="${(a.trigger.posts || []).length ? '' : 'on'}">Todas as publicações</button><button type="button" data-v="escolher" class="${(a.trigger.posts || []).length ? 'on' : ''}">Escolher publicações</button></div></div>
+            <div id="tr-media" ${(a.trigger.posts || []).length ? '' : 'hidden'}><p class="muted" style="font-size:13px">Carregando publicações…</p></div>
           </div>
           <div id="fl-nodes" class="fl-nodes"></div>
         </div>
@@ -178,8 +181,39 @@ function builder(a) {
       source: $('#tr-src').value, match: $('#tr-match').value,
       keywords: $('#tr-kw').value.split(',').map((s) => s.trim()).filter(Boolean),
       public_replies: $('#tr-rep').value.split('\n').map((s) => s.trim()).filter(Boolean),
-      posts: $('#tr-posts').value.split(',').map((s) => s.trim()).filter(Boolean)
+      posts: postScope === 'escolher' ? [...chosen] : []
     };
+  };
+  // ---- escolher as publicações do Instagram ----
+  let postScope = (a.trigger.posts || []).length ? 'escolher' : 'todas';
+  const chosen = new Set(a.trigger.posts || []);
+  let media = null, mediaFor = null;
+  const drawMedia = async () => {
+    const box = $('#tr-media'); if (!box || postScope !== 'escolher') return;
+    const cid = $('#fl-client').value;
+    if (mediaFor !== cid) {
+      media = null; mediaFor = cid;
+      box.innerHTML = '<p class="muted" style="font-size:13px">Carregando publicações…</p>';
+      try { media = (await api.igMedia(cid)).media; } catch (er) { box.innerHTML = `<p class="err">${esc(er.message)}</p>`; return; }
+    }
+    box.innerHTML = media.length ? `<p class="muted" style="font-size:12px;margin-bottom:8px">${chosen.size ? `${chosen.size} selecionada${chosen.size > 1 ? 's' : ''}` : 'Toque nas publicações em que a automação vai funcionar'}</p>
+      <div class="ig-pick">${media.map((m) => `<button type="button" class="ig-post ${chosen.has(m.id) ? 'on' : ''}" data-mid="${esc(m.id)}" title="${esc((m.caption || '').slice(0, 120))}">
+        <img src="${esc(m.thumbnail_url || m.media_url || '')}" alt="" loading="lazy"><span class="ig-ck">${I.check}</span>
+        <span class="ig-meta">${{ VIDEO: 'Reels', CAROUSEL_ALBUM: 'Carrossel', IMAGE: 'Foto' }[m.media_type] || 'Post'} · ${new Date(m.timestamp).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}</span></button>`).join('')}</div>`
+      : '<p class="muted" style="font-size:13px">Nenhuma publicação encontrada neste Instagram.</p>';
+  };
+  $('#tr-scope').onclick = (e) => {
+    const b = e.target.closest('[data-v]'); if (!b) return; postScope = b.dataset.v;
+    view().querySelectorAll('#tr-scope button').forEach((x) => x.classList.toggle('on', x === b));
+    $('#tr-media').hidden = postScope !== 'escolher'; drawMedia();
+  };
+  $('#tr-media').onclick = (e) => { const b = e.target.closest('[data-mid]'); if (!b) return; if (chosen.has(b.dataset.mid)) chosen.delete(b.dataset.mid); else chosen.add(b.dataset.mid); drawMedia(); };
+  $('#fl-client').addEventListener('change', () => { chosen.clear(); drawMedia(); });
+  drawMedia();
+  const delBtn = $('#fl-del');
+  if (delBtn) delBtn.onclick = async () => {
+    if (!confirm(`Excluir a automação "${a.name}"? As conversas e os resultados dela também serão apagados.`)) return;
+    try { await api.deleteAutomation(a.id); toast('Automação excluída.'); viewAutomacoes(); } catch (er) { toast(er.message); }
   };
   $('#fl-back').onclick = () => viewAutomacoes();
   $('#fl-save').onclick = (e) => {
@@ -187,6 +221,7 @@ function builder(a) {
     const bad = N().find((n) => ['mensagem', 'pergunta'].includes(n.type) && !String(n.text || '').trim());
     if (bad) return toast(`A etapa ${N().indexOf(bad) + 1} (${NODE_TYPES[bad.type][0]}) está sem texto.`);
     if (!N().length) return toast('Adicione pelo menos uma etapa.');
+    if (postScope === 'escolher' && !chosen.size) return toast('Escolha pelo menos uma publicação, ou marque "Todas as publicações".');
     busy(e.currentTarget, async () => {
       try {
         if (a.active) await api.igSubscribe(a.client_id).catch((er) => toast(`Aviso: ${er.message}`));

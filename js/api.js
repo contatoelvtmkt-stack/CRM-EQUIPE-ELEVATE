@@ -246,7 +246,17 @@ function supabaseApi() {
       const d = ok(await sb.from('messages').select('*').order('created_at', { ascending: false }).limit(150));
       return d.reverse();
     },
-    async sendMessage(body) { return ok(await sb.from('messages').insert({ body }).select().single()); },
+    async sendMessage(body, file) {
+      let media_path = null, media_kind = null;
+      if (file) {
+        const f = file.type.startsWith('image/') ? await toJpegIfNeeded(file) : file;
+        media_kind = f.type.startsWith('video/') ? 'video' : 'image';
+        media_path = `chat/${await getUid()}/${Date.now()}-${safeName(f.name || 'arquivo')}`;
+        ok(await sb.storage.from('anexos').upload(media_path, f, { contentType: f.type || undefined }));
+      }
+      return ok(await sb.from('messages').insert({ body: body || '', media_path, media_kind }).select().single());
+    },
+    mediaUrl(path) { return sb.storage.from('anexos').getPublicUrl(path).data.publicUrl; },
     async deleteMessage(id) { ok(await sb.from('messages').delete().eq('id', id)); },
     subscribeMessages(cb) {
       const ch = sb.channel('chat').on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, cb).subscribe();
@@ -578,8 +588,10 @@ function demoApi() {
     async pulse(answer) { pulses.push({ id: uid(), user_id: me.id, answer, created_at: new Date().toISOString() }); },
     async pulses(since) { return wait(pulses.filter((p) => p.created_at >= since && (isMgr() || p.user_id === me.id))); },
     async messages() { return wait(messages); },
-    async sendMessage(body) {
-      const m = { id: uid(), user_id: me.id, body, created_at: new Date().toISOString() };
+    mediaUrl(path) { return path; },
+    async sendMessage(body, file) {
+      const m = { id: uid(), user_id: me.id, body: body || '', created_at: new Date().toISOString() };
+      if (file) { m.media_kind = file.type.startsWith('video/') ? 'video' : 'image'; m.media_path = URL.createObjectURL(file); }
       messages.push(m); msgSubs.forEach((cb) => cb({ eventType: 'INSERT', new: m })); return wait(m);
     },
     async deleteMessage(id) { messages.splice(messages.findIndex((m) => m.id === id), 1); msgSubs.forEach((cb) => cb({ eventType: 'DELETE' })); },

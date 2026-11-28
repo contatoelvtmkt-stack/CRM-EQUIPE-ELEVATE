@@ -160,6 +160,15 @@ create table if not exists public.messages (
   created_at timestamptz not null default now()
 );
 create index if not exists messages_created on public.messages (created_at desc);
+-- chat: foto e vídeo
+alter table public.messages add column if not exists media_path text;
+alter table public.messages add column if not exists media_kind text;
+alter table public.messages alter column body set default '';
+alter table public.messages drop constraint if exists messages_body_check;
+alter table public.messages drop constraint if exists messages_conteudo;
+alter table public.messages add constraint messages_conteudo check (
+  length(body) <= 2000 and (length(body) > 0 or media_path is not null)
+  and (media_kind is null or media_kind in ('image', 'video')));
 
 -- ---------- Funções auxiliares ------------------------------------------
 create or replace function public.today_br() returns date

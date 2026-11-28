@@ -372,7 +372,9 @@ export async function viewChat() {
       <div style="flex:1;line-height:1.2"><b style="font-size:18px">Chat da equipe</b><small class="muted" style="display:block">${state.people.length} pessoas</small></div>
     </div>
     <div class="msgs" id="msgs" aria-live="polite"></div>
+    <div class="chat-prev" id="cprev"></div>
     <form class="chat-form" id="cf">
+      <label class="icon-btn chat-att" title="Enviar foto ou vídeo" aria-label="Enviar foto ou vídeo">${I.clip}<input type="file" id="cfile" accept="image/*,video/*" multiple hidden></label>
       <label class="sr" for="cm">Mensagem</label>
       <textarea class="input" id="cm" rows="1" maxlength="2000" placeholder="Escreva para o time…" style="min-height:50px;height:50px;resize:none;padding-top:14px"></textarea>
       <button class="btn btn-red" aria-label="Enviar">${I.send}</button>
@@ -381,17 +383,21 @@ export async function viewChat() {
   const box = $('#msgs');
   let msgs = [];
   const draw = () => {
-    let lastDay = '';
+    let lastDay = '', prev = null;
     box.innerHTML = msgs.length ? msgs.map((m) => {
       const p = person(m.user_id);
       const mine = m.user_id === state.me.id;
       const d = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(m.created_at));
       const sep = d !== lastDay ? `<span class="day-sep">${fmtDay(d)}</span>` : '';
-      lastDay = d;
-      return `${sep}<div class="msg ${mine ? 'mine' : ''}">
-        ${mine ? '' : face(p, 32)}
-        <div><div class="who-m">${mine ? '' : `<b>${esc(firstName(p.name))}</b>`}<span>${hhmm(m.created_at)}</span></div>
-        <div class="bubble-m">${esc(m.body)}</div></div></div>`;
+      const same = !sep && prev && prev.user_id === m.user_id && Date.parse(m.created_at) - Date.parse(prev.created_at) < 5 * 60e3;
+      lastDay = d; prev = m;
+      const url = m.media_path ? api.mediaUrl(m.media_path) : '';
+      const media = !url ? '' : m.media_kind === 'video'
+        ? `<video class="msg-media" src="${esc(url)}" controls playsinline preload="metadata"></video>`
+        : `<a href="${esc(url)}" target="_blank" rel="noopener"><img class="msg-media" src="${esc(url)}" alt="Foto enviada por ${esc(firstName(p.name))}" loading="lazy"></a>`;
+      return `${sep}<div class="msg ${mine ? 'mine' : ''} ${same ? 'cont' : ''}">
+        ${same ? '' : `<div class="who-m">${face(p, 22)}<b>${mine ? 'Você' : esc(p.name)}</b><span>${hhmm(m.created_at)}</span></div>`}
+        ${media}${m.body ? `<div class="bubble-m">${esc(m.body)}</div>` : ''}</div>`;
     }).join('') : emptyBox('Nenhuma mensagem ainda.<br>Dê um oi para o time!');
     box.scrollTop = box.scrollHeight;
   };
@@ -400,10 +406,31 @@ export async function viewChat() {
   unsubChat = api.subscribeMessages(() => load());
   const poll = setInterval(() => { if (state.tab !== 'chat') { clearInterval(poll); if (unsubChat) { unsubChat(); unsubChat = null; } return; } load(); }, 15000);
   const ta = $('#cm');
+  let files = [];
+  const MAX = 50 * 1024 * 1024;
+  const drawPrev = () => {
+    $('#cprev').innerHTML = files.map((f, i) => `<span class="cp">${f.type.startsWith('video/') ? `<video src="${f._u}" muted></video>` : `<img src="${f._u}" alt="">`}<button type="button" data-rm="${i}" aria-label="Remover">${I.x}</button></span>`).join('');
+  };
+  $('#cfile').onchange = (e) => {
+    [...e.target.files].forEach((f) => {
+      if (!/^(image|video)\//.test(f.type)) return toast('Envie só fotos ou vídeos.');
+      if (f.size > MAX) return toast(`${f.name}: máximo de 50 MB por arquivo.`);
+      f._u = URL.createObjectURL(f); files.push(f);
+    });
+    e.target.value = ''; drawPrev();
+  };
+  $('#cprev').onclick = (e) => { const b = e.target.closest('[data-rm]'); if (!b) return; files.splice(Number(b.dataset.rm), 1); drawPrev(); };
+  let sending = false;
   const send = async () => {
-    const body = ta.value.trim(); if (!body) return;
-    ta.value = '';
-    try { await api.sendMessage(body); await load(); } catch (e) { toast(e.message); ta.value = body; }
+    const body = ta.value.trim(); if ((!body && !files.length) || sending) return;
+    sending = true; const btn = $('#cf .btn'); btn.classList.add('loading');
+    const queue = files; files = []; drawPrev(); ta.value = '';
+    try {
+      if (!queue.length) await api.sendMessage(body);
+      for (let i = 0; i < queue.length; i++) await api.sendMessage(i === queue.length - 1 ? body : '', queue[i]);
+      await load();
+    } catch (e) { toast(e.message); ta.value = body; files = queue; drawPrev(); }
+    sending = false; btn.classList.remove('loading');
   };
   $('#cf').onsubmit = (e) => { e.preventDefault(); send(); };
   ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };

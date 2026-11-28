@@ -191,6 +191,8 @@ async function onReply(ctx: Ctx, text: string, payload?: string) {
 function matches(a: Obj, text: string, source: 'comentario' | 'direct', mediaId?: string) {
   const t = a.trigger || {};
   if (t.source && t.source !== 'ambos' && t.source !== source) return false;
+  // automação criada junto com um post que ainda não foi publicado: não responde em outros posts
+  if (source === 'comentario' && t.task_root && !(Array.isArray(t.posts) && t.posts.length)) return false;
   if (source === 'comentario' && Array.isArray(t.posts) && t.posts.length && mediaId && !t.posts.includes(mediaId)) return false;
   const kws: string[] = (t.keywords || []).map((k: string) => norm(k)).filter(Boolean);
   if (!kws.length) return source === 'comentario';

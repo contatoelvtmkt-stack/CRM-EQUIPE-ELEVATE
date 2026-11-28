@@ -1401,3 +1401,12 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 .au-top .icon-btn { width: 40px; height: 40px; }
 .sv-filter { margin-top: 10px; } .sv-filter select { width: auto; min-width: 220px; height: 42px; font-size: 14px; border-radius: 999px; }
 .ob-row .stars-mini { flex: none; }
+.qa { padding: 12px 14px; display: grid; gap: 8px; border-color: color-mix(in srgb, #f0b429 45%, var(--line)); }
+.qa-on { flex-wrap: wrap; }
+.qa-on svg, .qa-h svg { width: 16px; height: 16px; color: #f0b429; }
+.qa-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qa-h b { font-weight: 500; flex: 1; }
+.qa p { font-size: 13px; }
+.qa .btn { width: auto; justify-self: start; }
+.qa-body { display: grid; gap: 0; margin-top: 8px; }
+.qa-note { font-size: 12px; line-height: 1.45; margin-top: 6px; }

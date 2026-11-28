@@ -26,6 +26,7 @@ const head = (sub, title, right = '') => `<header class="top rise"><button class
 // ---------------------------------------------------------------------
 export async function viewAutomacoes() {
   if (state.autoOpen) { const id = state.autoOpen; state.autoOpen = null; return resultados(id); }
+  if (state.autoEdit) { const id = state.autoEdit; state.autoEdit = null; const a = (await api.automations().catch(() => [])).find((x) => x.id === id); if (a) return builder(structuredClone(a)); }
   const autos = await api.automations().catch((e) => { toast(e.message); return []; });
   const since = new Date(Date.now() - 30 * 864e5).toISOString();
   const stats = await Promise.all(autos.map(async (a) => {
@@ -39,7 +40,7 @@ export async function viewAutomacoes() {
         <div class="card au-card rise" style="--i:${i};--cc:${clientColor(c) || 'var(--line-hi)'}">
           <div class="au-card-h"><span class="au-dot ${a.active ? 'on' : ''}"></span><div><b>${esc(a.name)}</b><small>${esc(clientName(a.client_id) || 'Cliente')}${c?.ig_username ? ' · @' + esc(c.ig_username) : ''}</small></div>
             <label class="sw" title="${a.active ? 'Ativa' : 'Pausada'}"><input type="checkbox" data-tg="${a.id}" ${a.active ? 'checked' : ''} aria-label="Ativar automação"><i aria-hidden="true"></i></label></div>
-          <div class="au-kw">${(a.trigger?.keywords || []).map((k) => `<span class="tag">${esc(k)}</span>`).join('') || '<span class="muted">qualquer comentário</span>'}<span class="muted">· ${{ comentario: 'comentários', direct: 'Direct', ambos: 'comentários e Direct' }[a.trigger?.source || 'comentario']} · ${(a.trigger?.posts || []).length ? `${a.trigger.posts.length} publicaç${a.trigger.posts.length > 1 ? 'ões' : 'ão'}` : 'todas as publicações'}</span></div>
+          <div class="au-kw">${(a.trigger?.keywords || []).map((k) => `<span class="tag">${esc(k)}</span>`).join('') || '<span class="muted">qualquer comentário</span>'}<span class="muted">· ${{ comentario: 'comentários', direct: 'Direct', ambos: 'comentários e Direct' }[a.trigger?.source || 'comentario']} · ${a.trigger?.task_root && !(a.trigger?.posts || []).length ? 'liga quando o post for publicado' : (a.trigger?.posts || []).length ? `${a.trigger.posts.length} publicaç${a.trigger.posts.length > 1 ? 'ões' : 'ão'}` : 'todas as publicações'}</span></div>
           <div class="au-nums"><span><b>${s.inter}</b>interações</span><span><b>${s.dms}</b>Direct enviados</span><span><b>${s.leads}</b>leads</span>${s.human ? `<span class="hot"><b>${s.human}</b>para atender</span>` : ''}</div>
           <div class="au-acts"><button class="btn btn-white btn-sm" data-res="${a.id}">Resultados</button><button class="btn btn-ghost btn-sm" data-ed="${a.id}">${I.pencil} Editar fluxo</button></div>
         </div>`; }).join('')}</div>`
@@ -120,7 +121,8 @@ function builder(a) {
             <label class="fl-l">Palavras-chave (separe por vírgula) <input class="input" id="tr-kw" value="${esc((a.trigger.keywords || []).join(', '))}" placeholder="ebook, quero, link"></label>
             <label class="fl-l">Respostas públicas no comentário (uma por linha, sorteada) <textarea class="input" id="tr-rep" rows="2">${esc((a.trigger.public_replies || []).join('\n'))}</textarea></label>
             <div class="fl-l">Em quais publicações?
-              <div class="seg" id="tr-scope"><button type="button" data-v="todas" class="${(a.trigger.posts || []).length ? '' : 'on'}">Todas as publicações</button><button type="button" data-v="escolher" class="${(a.trigger.posts || []).length ? 'on' : ''}">Escolher publicações</button></div></div>
+              <div class="seg" id="tr-scope">${a.trigger.task_root ? `<button type="button" data-v="post" class="${(a.trigger.posts || []).length ? '' : 'on'}">Post da tarefa</button>` : ''}<button type="button" data-v="todas" class="${(a.trigger.posts || []).length || a.trigger.task_root ? '' : 'on'}">Todas as publicações</button><button type="button" data-v="escolher" class="${(a.trigger.posts || []).length ? 'on' : ''}">Escolher publicações</button></div>
+              ${a.trigger.task_root && !(a.trigger.posts || []).length ? '<small class="muted" id="tr-post-note">Criada junto com um post agendado: liga sozinha quando o CRM publicar esse post.</small>' : ''}</div>
             <div id="tr-media" ${(a.trigger.posts || []).length ? '' : 'hidden'}><p class="muted" style="font-size:13px">Carregando publicações…</p></div>
           </div>
           <div id="fl-nodes" class="fl-nodes"></div>
@@ -177,7 +179,9 @@ function builder(a) {
     a.name = $('#fl-name').value.trim() || 'Automação';
     a.client_id = $('#fl-client').value;
     a.active = $('#fl-active').checked;
+    const keep = a.trigger?.task_root && postScope === 'post' ? { task_root: a.trigger.task_root, activate_on_publish: a.trigger.activate_on_publish !== false } : {};
     a.trigger = {
+      ...keep,
       source: $('#tr-src').value, match: $('#tr-match').value,
       keywords: $('#tr-kw').value.split(',').map((s) => s.trim()).filter(Boolean),
       public_replies: $('#tr-rep').value.split('\n').map((s) => s.trim()).filter(Boolean),
@@ -185,7 +189,7 @@ function builder(a) {
     };
   };
   // ---- escolher as publicações do Instagram ----
-  let postScope = (a.trigger.posts || []).length ? 'escolher' : 'todas';
+  let postScope = (a.trigger.posts || []).length ? 'escolher' : a.trigger.task_root ? 'post' : 'todas';
   const chosen = new Set(a.trigger.posts || []);
   let media = null, mediaFor = null;
   const drawMedia = async () => {
@@ -205,7 +209,7 @@ function builder(a) {
   $('#tr-scope').onclick = (e) => {
     const b = e.target.closest('[data-v]'); if (!b) return; postScope = b.dataset.v;
     view().querySelectorAll('#tr-scope button').forEach((x) => x.classList.toggle('on', x === b));
-    $('#tr-media').hidden = postScope !== 'escolher'; drawMedia();
+    $('#tr-media').hidden = postScope !== 'escolher'; const nt = $('#tr-post-note'); if (nt) nt.hidden = postScope !== 'post'; drawMedia();
   };
   $('#tr-media').onclick = (e) => { const b = e.target.closest('[data-mid]'); if (!b) return; if (chosen.has(b.dataset.mid)) chosen.delete(b.dataset.mid); else chosen.add(b.dataset.mid); drawMedia(); };
   $('#fl-client').addEventListener('change', () => { chosen.clear(); drawMedia(); });
@@ -373,4 +377,62 @@ function saleSheet(r, after) {
       try { await api.markSale(r, sold, v); close(); toast(sold ? 'Venda registrada.' : 'Atualizado.'); after(); } catch (er) { toast(er.message); }
     });
   });
+}
+
+// ---------------------------------------------------------------------
+// Automação rápida junto com o post (Nova tarefa, Editar e Confirmar agendamento)
+// ---------------------------------------------------------------------
+export async function postAutomation(rootId) {
+  if (!rootId) return null;
+  try { return (await api.automations()).find((a) => a.trigger?.task_root === rootId) || null; } catch { return null; }
+}
+export function quickAutoHtml(px, existing) {
+  if (existing) {
+    const waiting = !(existing.trigger?.posts || []).length;
+    return `<div class="qa card" data-qa-existing="${existing.id}">
+      <div class="qa-h">${I.bolt}<b>Automação deste post</b><span class="ps-badge ${waiting ? 'st-conf' : existing.active ? 'st-pub' : 'st-prod'}">${waiting ? 'Liga quando o post for publicado' : existing.active ? 'Ativa' : 'Pausada'}</span></div>
+      <p class="muted">Palavra${(existing.trigger?.keywords || []).length > 1 ? 's' : ''}: ${(existing.trigger?.keywords || []).map((k) => `<span class="tag">${esc(k)}</span>`).join(' ') || '—'}</p>
+      <button type="button" class="btn btn-ghost btn-sm" data-qa-open="${existing.id}">${I.pencil} Abrir automação</button></div>`;
+  }
+  return `<div class="qa card">
+    <label class="ag-ck qa-on"><input type="checkbox" id="${px}-on"> ${I.bolt} <b>Criar automação neste post</b> <span class="muted">(comentou a palavra → recebe no Direct)</span></label>
+    <div class="qa-body" id="${px}-body" hidden>
+      <div class="field"><label for="${px}-kw">Palavras-chave (separe por vírgula)</label><input class="input" id="${px}-kw" placeholder="Ex.: EBOOK, QUERO, LINK"></div>
+      <div class="field"><label for="${px}-msg">Mensagem no Direct</label><textarea class="input" id="${px}-msg" rows="3" maxlength="1000">Oi {usuario}! Aqui está o que você pediu: </textarea><small class="muted">{usuario} vira o @ da pessoa. Cole o link no fim.</small></div>
+      <div class="field"><label for="${px}-rep">Resposta pública no comentário</label><input class="input" id="${px}-rep" value="Te mandei no direct! 📩" maxlength="300"></div>
+      <label class="ag-ck"><input type="checkbox" id="${px}-follow"> Só enviar para quem segue o perfil (pede para seguir antes)</label>
+      <div class="field" style="margin-top:10px"><label for="${px}-ask">Depois, pedir um contato?</label><select class="input" id="${px}-ask"><option value="">Não</option><option value="telefone">WhatsApp / telefone</option><option value="email">E-mail</option></select></div>
+      <p class="muted qa-note">A automação fica aguardando e liga sozinha quando o CRM publicar este post. Depois dá para editar o fluxo completo em Social → Automações.</p>
+    </div></div>`;
+}
+export function bindQuickAuto(root, px) {
+  const on = root.querySelector(`#${px}-on`);
+  if (on) on.onchange = () => { root.querySelector(`#${px}-body`).hidden = !on.checked; if (on.checked) root.querySelector(`#${px}-kw`).focus(); };
+  root.querySelectorAll('[data-qa-open]').forEach((b) => { b.onclick = () => { root.closest('#sheet-root')?.querySelector('[data-close]')?.click(); state.autoEdit = b.dataset.qaOpen; state.tab = 'automacoes'; state.render(); }; });
+}
+// valida antes de salvar a tarefa; devolve { error } ou os dados (ou null se não marcou)
+export function readQuickAuto(root, px) {
+  const on = root.querySelector(`#${px}-on`);
+  if (!on || !on.checked) return null;
+  const v = (id) => root.querySelector(`#${px}-${id}`).value.trim();
+  const keywords = v('kw').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!keywords.length) return { error: 'Escreva pelo menos uma palavra-chave para a automação.' };
+  if (!v('msg')) return { error: 'Escreva a mensagem que vai no Direct.' };
+  return { keywords, msg: v('msg'), rep: v('rep'), follow: root.querySelector(`#${px}-follow`).checked, ask: v('ask') };
+}
+export async function createQuickAuto(q, { rootId, clientId, title }) {
+  const id = () => 'n' + Math.random().toString(36).slice(2, 8);
+  const msg = { id: id(), type: 'mensagem', text: q.msg, buttons: [] };
+  const nodes = [];
+  if (q.follow) nodes.push({ id: id(), type: 'seguir', text: 'Para receber, é só seguir o perfil e tocar no botão 😉', button: 'Já segui', yes: msg.id, no: msg.id });
+  nodes.push(msg);
+  if (q.ask) nodes.push({ id: id(), type: 'pergunta', text: q.ask === 'email' ? 'Me passa seu melhor e-mail?' : 'Me passa seu WhatsApp com DDD?', save_as: q.ask }, { id: id(), type: 'humano', text: 'Anotado! Já já a equipe fala com você ✅' });
+  else nodes.push({ id: id(), type: 'fim' });
+  const a = await api.saveAutomation({
+    client_id: clientId, name: `Post: ${title}`.slice(0, 120), active: false,
+    trigger: { source: 'comentario', match: 'contem', keywords: q.keywords, public_replies: q.rep ? [q.rep] : [], posts: [], task_root: rootId, activate_on_publish: true },
+    flow: { nodes }
+  });
+  api.igSubscribe(clientId).catch(() => {}); // já liga o recebimento da página do cliente
+  return a;
 }

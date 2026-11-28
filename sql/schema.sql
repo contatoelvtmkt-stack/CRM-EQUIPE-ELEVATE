@@ -512,6 +512,23 @@ create table if not exists public.automation_events (
 );
 create index if not exists automation_events_auto on public.automation_events (automation_id, created_at);
 
+-- automação criada junto com o post: quando o CRM publica, ela passa a valer só para aquele post e liga sozinha
+create or replace function public.link_post_automation() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.ig_media_id is not null and new.ig_media_id is distinct from old.ig_media_id then
+    update public.automations a
+       set trigger = jsonb_set(a.trigger, '{posts}', to_jsonb(array[new.ig_media_id])),
+           active = case when coalesce((a.trigger->>'activate_on_publish')::boolean, true) then true else a.active end,
+           updated_at = now()
+     where a.trigger->>'task_root' = coalesce(new.root_id, new.id)::text;
+  end if;
+  return new;
+end $$;
+drop trigger if exists link_post_automation on public.tasks;
+create trigger link_post_automation after update of ig_media_id on public.tasks
+  for each row execute function public.link_post_automation();
+
 -- ---------- Google (Agenda/Meet e Drive): conexão de cada pessoa ----------
 -- os tokens ficam só no servidor (a função google-auth lê com a chave de serviço); ninguém lê pelo CRM
 create table if not exists public.google_tokens (

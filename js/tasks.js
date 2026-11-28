@@ -1,4 +1,5 @@
 import { api, todayBR } from './api.js';
+import { quickAutoHtml, bindQuickAuto, readQuickAuto, createQuickAuto, postAutomation } from './automacoes.js';
 import {
   I, PRIOS, STATUS, STAGE, ROLES, FORMATS, state, isManager, isReviewer, person, clientName, $, esc, firstName,
   fmtShort, fmtPost, toLocalInput, fromLocalInput, isLate, ago, face, toast, openSheet, busy, clientColor, hhmm, feature
@@ -201,6 +202,7 @@ export function taskSheet(t, onDone) {
       <div class="field"><label>Formato</label><div class="seg" id="sc-fmt">${Object.entries(FORMATS).map(([k, v]) => `<button type="button" data-v="${k}" class="${fmtSel === k ? 'on' : ''}">${v}</button>`).join('')}</div></div>
       <div class="field"><label for="sc-at">Data e hora da postagem</label><input class="input" type="datetime-local" id="sc-at" value="${toLocalInput(t.post_at)}"></div>
       <div class="field"><label for="sc-cap">Legenda</label><textarea class="input" id="sc-cap" rows="5" maxlength="2200">${esc(t.caption || '')}</textarea></div>
+      <div id="sc-qa" style="margin-bottom:12px"></div>
       <div class="err" id="sc-err"></div>
       <div class="actions" style="margin-top:4px"><button class="btn btn-red" id="sc-ok">Confirmar agendamento ${I.arrow}</button></div>
     </div>`) : '';
@@ -228,6 +230,7 @@ export function taskSheet(t, onDone) {
       ${t.review_note && ['em_alteracao'].includes(t.stage) ? `<p class="just alt" style="border-left:2px solid var(--white);padding-left:10px;margin-bottom:16px;line-height:1.5"><b>Ajuste pedido:</b> ${esc(t.review_note)}</p>` : ''}
       <div class="person card" style="margin-bottom:16px">${face(p, 36)}<span class="info"><b>${esc(p.name)}${mine ? ' (você)' : ''}</b><small>Responsável · ${ROLES[p.role]}</small></span></div>
       ${doneBlock}${schedBlock || pubInfo}
+      ${rev && (t.post_format || t.post_at) ? '<div id="ts-auto" style="margin-bottom:14px"></div>' : ''}
       ${canMark && t.stage !== 'concluido' ? `
       <div class="field"><label>Como ficou essa demanda hoje?</label>
         <div class="status-opts" id="so">${opts.map(([k, l, h]) => `<button type="button" data-v="${k}" class="${status === k ? 'on' : ''}"><span class="chk"></span><span><b>${l}</b><small>${h}</small></span></button>`).join('')}</div>
@@ -300,14 +303,23 @@ export function taskSheet(t, onDone) {
     const unsubComments = commentsBlock(root, rootId);
     const fmt = $('#sc-fmt', root); let scFmt = fmtSel;
     if (fmt) fmt.onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; scFmt = b.dataset.v; fmt.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); };
+    const scQa = $('#sc-qa', root);
+    if (scQa) postAutomation(rootId).then((ex) => { scQa.innerHTML = quickAutoHtml('sca', ex); bindQuickAuto(root, 'sca'); });
+    const autoBox = $('#ts-auto', root);
+    if (autoBox) postAutomation(rootId).then((ex) => { if (ex) { autoBox.innerHTML = quickAutoHtml('tsa', ex); bindQuickAuto(root, 'tsa'); } });
     const scOk = $('#sc-ok', root);
     if (scOk) scOk.onclick = () => {
+      const qa = scQa ? readQuickAuto(root, 'sca') : null;
+      if (qa?.error) return ($('#sc-err', root).textContent = qa.error);
+      if (qa && !t.client_id) return ($('#sc-err', root).textContent = 'Esta tarefa não tem cliente: não dá para criar a automação.');
       const at = $('#sc-at', root).value;
       if (!scFmt) return ($('#sc-err', root).textContent = 'Escolha o formato.');
       if (!at) return ($('#sc-err', root).textContent = 'Informe a data e a hora da postagem.');
       busy(scOk, async () => {
         try {
-          await api.confirmSchedule(t.id, fromLocalInput(at), $('#sc-cap', root).value.trim(), scFmt); close();
+          await api.confirmSchedule(t.id, fromLocalInput(at), $('#sc-cap', root).value.trim(), scFmt);
+          if (qa) await createQuickAuto(qa, { rootId, clientId: t.client_id, title: t.title }).catch((er) => toast(`Agendado, mas a automação não foi criada: ${er.message}`));
+          close();
           toast(cli?.ig_user_id ? `Na fila: publica sozinho em ${fmtPost(fromLocalInput(at))}.` : `Agendamento confirmado para ${fmtPost(fromLocalInput(at))}.`); done();
         }
         catch (er) { $('#sc-err', root).textContent = er.message; }
@@ -504,6 +516,7 @@ export function newTaskSheet(pre = {}, onDone) {
           <div class="seg" id="tf-fmt"><button type="button" data-v="" class="${t.post_format ? '' : 'on'}">—</button>${Object.entries(FORMATS).map(([k, v]) => `<button type="button" data-v="${k}" class="${t.post_format === k ? 'on' : ''}">${v}</button>`).join('')}</div></div>
         <div class="field"><label for="tf-at">Data e hora da postagem</label><input class="input" type="datetime-local" id="tf-at" name="post_at" value="${toLocalInput(t.post_at)}"></div>
         <div class="field" style="margin-bottom:0"><label for="tf-cap">Legenda</label><textarea class="input" id="tf-cap" name="caption" rows="4" maxlength="2200" placeholder="Texto que vai no post, com hashtags">${esc(t.caption || '')}</textarea></div>
+        ${isReviewer() ? '<div id="tf-qa" style="margin-top:12px"></div>' : ''}
       </fieldset>
       <div class="field"><label>Prioridade</label>
         <div class="seg" id="prio">${Object.entries(PRIOS).map(([k, v]) => `<button type="button" data-v="${k}" class="${t.priority === k ? 'on' : ''}">${v}</button>`).join('')}</div></div>
@@ -568,9 +581,14 @@ export function newTaskSheet(pre = {}, onDone) {
         const f = e.target.closest('[data-qf]'); if (f) { queue.files.splice(+f.dataset.qf, 1); drawQ(); }
       };
     }
+    const qaBox = $('#tf-qa', root);
+    if (qaBox) postAutomation(editing ? (t.root_id || t.id) : null).then((ex) => { qaBox.innerHTML = quickAutoHtml('tfa', ex); bindQuickAuto(root, 'tfa'); });
     $('#tf', root).onsubmit = (e) => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
+      const qa = qaBox ? readQuickAuto(root, 'tfa') : null;
+      if (qa?.error) return ($('#tf-err', root).textContent = qa.error);
+      if (qa && !(f.client_id && f.client_id !== '__novo')) return ($('#tf-err', root).textContent = 'Para criar a automação, escolha o cliente do post.');
       if (f.due_date < f.task_date) return ($('#tf-err', root).textContent = 'O prazo não pode ser antes da data da demanda.');
       const payload = {
         title: f.title.trim(), description: f.description.trim(), priority: t.priority, task_date: f.task_date, due_date: f.due_date,
@@ -579,13 +597,15 @@ export function newTaskSheet(pre = {}, onDone) {
       };
       busy(e.submitter || e.target.querySelector('[type=submit]'), async () => {
         try {
+          let rootId = t.root_id || t.id;
           if (editing) await api.updateTask(t.id, payload);
           else {
             const created = await api.createTask({ ...payload, created_by: state.me.id });
-            const rootId = created.root_id || created.id;
+            rootId = created.root_id || created.id;
             for (const u of queue.links) await api.addLink(rootId, u, '').catch(() => {});
             for (const file of queue.files) await api.addFile(rootId, file).catch((er) => toast(er.message));
           }
+          if (qa) await createQuickAuto(qa, { rootId, clientId: payload.client_id, title: payload.title }).catch((er) => toast(`A tarefa foi salva, mas a automação não: ${er.message}`));
           close();
           const who2 = person(payload.assigned_to);
           toast(editing ? 'Tarefa atualizada.' : payload.assigned_to === state.me.id ? 'Tarefa criada.' : `Tarefa enviada para ${firstName(who2.name)}.`);

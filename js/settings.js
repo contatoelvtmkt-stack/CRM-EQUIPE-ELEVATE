@@ -17,7 +17,8 @@ const PERMS = [
 ];
 // menus que podem ser escondidos por função (e a permissão que cada um exige)
 const MENUS = [
-  ['fluxo', 'Kanban', 'reviewer'], ['relatorios', 'Relatórios', 'reviewer'], ['satisfacao', 'Satisfação', 'reviewer'],
+  ['fluxo', 'Kanban', 'reviewer'], ['posts', 'Agendar posts', 'reviewer'], ['relatorios', 'Relatórios', 'reviewer'], ['satisfacao', 'Satisfação', 'reviewer'],
+  ['agenda', 'Agenda', null], ['clientes', 'Clientes', null], ['redes', 'Redes conectadas', 'reviewer'],
   ['ranking', 'Ranking', null], ['chat', 'Chat da equipe', null], ['energia', 'Energia do time', 'manager'],
   ['saldos', 'Saldos de anúncios', 'ads'], ['equipe', 'Equipe e clientes', 'manager']
 ];

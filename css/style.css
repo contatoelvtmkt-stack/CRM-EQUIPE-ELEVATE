@@ -1233,3 +1233,27 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 .cl-net .info b { display: block; font-weight: 500; }
 .cl-net .info small { font-size: 12px; color: var(--muted); }
 .tag.ok { border-color: #2fb37a; color: #2fb37a; }
+
+/* ---------- Agendar posts / Redes ---------- */
+.ps-stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
+.ps-stat { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--s1); border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--muted); }
+.ps-stat b { font-size: 16px; font-weight: 500; color: var(--sc, var(--white)); }
+.st-prod { --sc: #8a8a9a; } .st-rev { --sc: #9b5de5; } .st-cli { --sc: #2f9be0; } .st-conf { --sc: #e0912e; } .st-ag { --sc: #e0508f; } .st-fila { --sc: #14a3a3; } .st-pub { --sc: #2fb37a; } .st-err { --sc: #ff4d4d; }
+.ps-client { width: auto; height: 40px; font-size: 13px; border-radius: 999px; }
+.ps-chip { display: block; width: 100%; text-align: left; font-size: 11px; line-height: 1.3; padding: 3px 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: color-mix(in srgb, var(--sc) 16%, transparent); border-left: 3px solid var(--cc); color: var(--white); }
+.ps-chip span { color: var(--sc); font-weight: 500; }
+.ps-row .ps-when { display: grid; text-align: center; width: 52px; flex: none; line-height: 1.15; }
+.ps-row .ps-when b { font-weight: 500; }
+.ps-row .ps-when small { font-size: 12px; color: var(--muted); }
+.ps-badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; color: var(--sc); background: color-mix(in srgb, var(--sc) 14%, transparent); white-space: nowrap; flex: none; }
+.ps-legend span::before { background: var(--sc); }
+@media (max-width: 700px) { .ps-chip { font-size: 0; padding: 0; height: 6px; border-left: 0; background: var(--sc); } .ps-badge { display: none; } }
+.rd-table td { text-align: left; }
+.rd-table td small { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.rd-table th:first-child, .rd-table td:first-child { width: 28%; }
+.rd-h { display: inline-flex; align-items: center; gap: 6px; }
+.rd-h svg { width: 16px; height: 16px; }
+.rd-h.w svg { width: 24px; }
+.rd-cl { display: flex; align-items: center; gap: 10px; }
+.rd-cl b { font-weight: 500; }
+.rd-table .btn { width: auto; white-space: nowrap; }

@@ -37,7 +37,7 @@ export async function viewOnboarding(t) {
 // ---------- Formulários enviados ----------
 async function tabForms() {
   const forms = await api.onbForms().catch((e) => { toast(e.message); return []; });
-  const stateOf = (f) => (f.status === 'concluido' ? ['ok', 'Concluído'] : new Date(f.expires_at) < new Date() ? ['exp', 'Expirado'] : f.current_step ? ['and', `Respondendo · etapa ${f.current_step + 1} de ${f.steps.length}`] : ['env', 'Enviado']);
+  const stateOf = (f) => (f.status === 'concluido' ? ['ok', 'Concluído'] : new Date(f.expires_at) < new Date() ? ['exp', 'Link expirado'] : f.current_step ? ['and', `Respondendo · etapa ${f.current_step + 1} de ${f.steps.length}`] : ['env', 'Enviado']);
   $('#ob-body').innerHTML = `
     <div class="section-title"><h2>Formulários</h2><button class="btn btn-red btn-sm" id="ob-send2" style="width:auto">${I.send} Enviar para um cliente</button></div>
     ${forms.length ? `<div class="list">${forms.map((f, i) => { const [k, l] = stateOf(f); const n = Object.keys(f.answers || {}).length; const tot = f.steps.reduce((a, s) => a + s.questions.length, 0); return `
@@ -56,7 +56,10 @@ async function sendSheet(preClient = '') {
   openSheet(`
     <div class="sheet-head"><div><small class="muted">Onboarding</small><h2>Enviar para um cliente</h2></div><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
     <form id="sf">
-      <div class="field"><label for="sf-c">Cliente</label><select class="input" id="sf-c" required><option value="">Escolha…</option>${state.clients.map((c) => `<option value="${c.id}" ${preClient === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+      <div class="field"><label>Para quem?</label>
+        <div class="seg" id="sf-mode"><button type="button" data-v="novo" class="${preClient ? '' : 'on'}">${I.plus} Cliente novo</button><button type="button" data-v="existente" class="${preClient ? 'on' : ''}">Cliente já cadastrado</button></div></div>
+      <div class="field" id="sf-new" ${preClient ? 'hidden' : ''}><label for="sf-n">Nome do cliente novo</label><input class="input" id="sf-n" maxlength="80" placeholder="Ex.: Clínica Vitta"><small class="muted">O cliente é criado no CRM (Clientes, Kanban, Agenda, Relatórios…) ao gerar o link.</small></div>
+      <div class="field" id="sf-old" ${preClient ? '' : 'hidden'}><label for="sf-c">Cliente</label><select class="input" id="sf-c"><option value="">Escolha…</option>${state.clients.map((c) => `<option value="${c.id}" ${preClient === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
       <div class="field"><label for="sf-t">Modelo</label><select class="input" id="sf-t" required>${tpls.map((t) => `<option value="${t.id}">${esc(t.name)} · ${t.steps.length} etapas</option>`).join('')}</select></div>
       <div class="field"><label for="sf-d">O link vale por</label><select class="input" id="sf-d">${[[3, '3 dias'], [7, '7 dias'], [15, '15 dias'], [30, '30 dias']].map(([v, l]) => `<option value="${v}" ${v === 7 ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="err" id="sf-err"></div>
@@ -64,11 +67,23 @@ async function sendSheet(preClient = '') {
     </form>
     <div id="sf-out"></div>`,
   (root) => {
+    let mode = preClient ? 'existente' : 'novo';
+    $('#sf-mode', root).onclick = (e) => {
+      const b = e.target.closest('[data-v]'); if (!b) return; mode = b.dataset.v;
+      root.querySelectorAll('#sf-mode button').forEach((x) => x.classList.toggle('on', x === b));
+      $('#sf-new', root).hidden = mode !== 'novo'; $('#sf-old', root).hidden = mode === 'novo';
+      (mode === 'novo' ? $('#sf-n', root) : $('#sf-c', root)).focus();
+    };
     $('#sf', root).onsubmit = (e) => {
       e.preventDefault();
-      const c = $('#sf-c', root).value; if (!c) return ($('#sf-err', root).textContent = 'Escolha o cliente.');
+      const newName = $('#sf-n', root).value.trim();
+      let c = $('#sf-c', root).value;
+      if (mode === 'novo' && !newName) return ($('#sf-err', root).textContent = 'Escreva o nome do cliente novo.');
+      if (mode === 'novo' && state.clients.some((x) => x.name.toLowerCase() === newName.toLowerCase()) && !confirm(`Já existe um cliente chamado "${newName}". Criar outro com o mesmo nome?`)) return;
+      if (mode === 'existente' && !c) return ($('#sf-err', root).textContent = 'Escolha o cliente.');
       busy(e.submitter, async () => {
         try {
+          if (mode === 'novo') { const nc = await api.createClient(newName); c = nc.id; state.clients = await api.clients(); }
           const r = await api.newOnbForm($('#sf-t', root).value, c, Number($('#sf-d', root).value));
           const url = onbUrl(r.token);
           const msg = `Olá! Seja bem-vindo(a) à Elevate. Para começarmos, responda o nosso onboarding: ${url}`;
@@ -93,18 +108,59 @@ function fmtAnswer(qq, v) {
   if (Array.isArray(v)) return v.map((x) => `<span class="tag">${esc(x)}</span>`).join(' ');
   return esc(String(v)).replace(/\n/g, '<br>');
 }
+function exportHtml(f) {
+  const rows = f.steps.map((st, i) => `<h2>${i + 1}. ${esc(st.title)}</h2>${st.questions.map((qq) => `<div class="q"><b>${esc(qq.label)}</b><p>${fmtAnswer(qq, f.answers?.[qq.id]).replace(/<svg[\s\S]*?<\/svg>/g, '')}</p></div>`).join('')}`).join('');
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Onboarding · ${esc(clientName(f.client_id))}</title>
+  <style>body{font-family:Arial,Helvetica,sans-serif;color:#181818;max-width:760px;margin:32px auto;padding:0 20px;line-height:1.5}
+  header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #cc0000;padding-bottom:12px;margin-bottom:18px}
+  h1{font-size:24px;margin:0}h2{font-size:17px;color:#cc0000;margin:24px 0 8px}.q{border-bottom:1px solid #ddd;padding:8px 0}.q b{display:block;font-size:13px;color:#555}.q p{margin:4px 0 0;font-size:14px}
+  .tag{display:inline-block;border:1px solid #ccc;padding:1px 6px;margin:2px;font-size:12px}.muted{color:#999}.foot{margin-top:24px;font-size:12px;color:#555}a{color:#cc0000}</style></head>
+  <body><header><div><small>${esc(f.name)}</small><h1>${esc(clientName(f.client_id) || 'Cliente')}</h1></div><img src="${location.origin}${location.pathname.replace(/[^/]*$/, '')}assets/img/logo-preto.svg" width="110" alt="Elevate"></header>
+  ${rows}
+  <p class="foot">${f.status === 'concluido' ? `Finalizado em ${new Date(f.submitted_at || f.updated_at).toLocaleString('pt-BR')} · aceite de uso das informações por ${esc(f.consent_name || '')}${f.consent_at ? ' em ' + new Date(f.consent_at).toLocaleString('pt-BR') : ''}.` : 'Onboarding ainda não finalizado pelo cliente.'}</p></body></html>`;
+}
+function exportOnb(f, kind) {
+  const html = exportHtml(f);
+  const name = `Onboarding - ${clientName(f.client_id) || 'cliente'}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w .-]+/g, '');
+  if (kind === 'doc') {
+    const blob = new Blob(['﻿', html], { type: 'application/msword' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.doc`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    return;
+  }
+  const w = window.open('', '_blank');
+  if (!w) return toast('Libere as janelas pop-up para exportar o PDF.');
+  w.document.write(html.replace('</body>', '<script>window.onload=()=>setTimeout(()=>print(),300)<\/script></body>'));
+  w.document.close();
+}
 function answersSheet(f) {
   const url = onbUrl(f.token);
+  const expired = new Date(f.expires_at) < new Date();
   openSheet(`
     <div class="sheet-head"><div><small class="muted">${esc(f.name)}</small><h2>${esc(clientName(f.client_id) || 'Cliente')}</h2></div><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
-    ${f.status === 'concluido' ? `<div class="ap-box info"><b>${I.check} Finalizado ${f.submitted_at ? ago(f.submitted_at) : ''}</b><p>Aceite de uso das informações por <b>${esc(f.consent_name || '')}</b>${f.consent_at ? ` em ${new Date(f.consent_at).toLocaleString('pt-BR')}` : ''}.</p></div>`
-      : `<div class="ap-box warn"><b>${I.clock} ${new Date(f.expires_at) < new Date() ? 'Link expirado' : 'Aguardando o cliente'}</b><p>Válido até ${new Date(f.expires_at).toLocaleDateString('pt-BR')}. ${new Date(f.expires_at) > new Date() ? `<button class="linkish" id="an-copy">Copiar link</button>` : ''}</p></div>`}
+    <div class="ob-exp"><button class="btn btn-white btn-sm" id="an-pdf">${I.file} Exportar PDF</button><button class="btn btn-ghost btn-sm" id="an-doc">${I.file} Baixar Word (.doc)</button></div>
+    ${f.status === 'concluido' ? `<div class="ap-box info"><b>${I.check} Finalizado ${f.submitted_at ? ago(f.submitted_at) : ''}</b><p>Aceite de uso das informações por <b>${esc(f.consent_name || '')}</b>${f.consent_at ? ` em ${new Date(f.consent_at).toLocaleString('pt-BR')}` : ''}. As respostas ficam salvas no CRM.</p></div>`
+      : `<div class="ap-box warn"><b>${I.clock} ${expired ? 'O link expirou' : 'Aguardando o cliente'}</b><p>${expired ? 'Só o link expirou: as respostas já dadas continuam salvas aqui. Gere um novo link para o cliente terminar.' : `Link válido até ${new Date(f.expires_at).toLocaleDateString('pt-BR')}.`}</p>
+        <div class="ob-exp" style="margin-top:10px">${expired ? '' : '<button class="btn btn-ghost btn-sm" id="an-copy">Copiar link</button>'}<button class="btn btn-ghost btn-sm" id="an-renew">Gerar novo link (7 dias)</button></div></div>`}
     ${f.steps.map((s, i) => `<section class="ob-ans"><h3><span>${i + 1}</span>${esc(s.title)}</h3>
       ${s.questions.map((qq) => `<div class="ob-a"><small>${esc(qq.label)}</small><div>${fmtAnswer(qq, f.answers?.[qq.id])}</div></div>`).join('')}</section>`).join('')}
     <div class="actions">${isManager() ? '<button class="btn btn-ghost" id="an-del" style="color:var(--red-hi)">Excluir formulário</button>' : ''}</div>`,
   (root, close) => {
+    $('#an-pdf', root).onclick = () => exportOnb(f, 'pdf');
+    $('#an-doc', root).onclick = () => exportOnb(f, 'doc');
     const cp = $('#an-copy', root); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copiado!'); } catch { toast(url); } };
-    const d = $('#an-del', root); if (d) d.onclick = async () => { if (!confirm('Excluir este formulário e as respostas?')) return; try { await api.deleteOnbForm(f.id); close(); toast('Formulário excluído.'); tabForms(); } catch (er) { toast(er.message); } };
+    const rn = $('#an-renew', root);
+    if (rn) rn.onclick = () => {
+      if (!confirm('Gerar um novo link? O link anterior deixa de funcionar; as respostas já dadas continuam salvas.')) return;
+      busy(rn, async () => {
+        try {
+          const r = await api.renewOnbForm(f.id, 7);
+          const nu = onbUrl(r.token);
+          try { await navigator.clipboard.writeText(nu); toast('Novo link criado e copiado!'); } catch { toast('Novo link criado.'); }
+          close(); if (state.tab === 'onboarding') tabForms();
+        } catch (er) { toast(er.message); }
+      });
+    };
+    const d = $('#an-del', root); if (d) d.onclick = async () => { if (!confirm('Excluir este formulário e todas as respostas? Isso não pode ser desfeito.')) return; try { await api.deleteOnbForm(f.id); close(); toast('Formulário excluído.'); if (state.tab === 'onboarding') tabForms(); } catch (er) { toast(er.message); } };
   });
 }
 
@@ -177,7 +233,7 @@ function builder(t) {
     box.onclick = (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.addq) { t.steps[Number(b.dataset.addq)].questions.push(q('')); draw(root); }
-      if (b.dataset.rmq) { const [a, c] = at(b.dataset.rmq); t.steps[a].questions.splice(c, 1); draw(root); }
+      if (b.dataset.rmq && confirm('Remover esta pergunta?')) { const [a, c] = at(b.dataset.rmq); t.steps[a].questions.splice(c, 1); draw(root); }
       if (b.dataset.rms && confirm('Remover esta etapa?')) { t.steps.splice(Number(b.dataset.rms), 1); draw(root); }
       if (b.dataset.mvs) { const [a] = at(b.dataset.mvs); [t.steps[a - 1], t.steps[a]] = [t.steps[a], t.steps[a - 1]]; draw(root); }
     };
@@ -245,7 +301,7 @@ function checklistSheet(kind, s, row, after) {
       Object.assign(row.items[Number(i)], { done: e.target.checked, done_by: e.target.checked ? state.me.id : null, done_at: e.target.checked ? new Date().toISOString() : null });
       draw(root); save();
     };
-    $('#oc-l', root).onclick = (e) => { const b = e.target.closest('[data-rm]'); if (!b) return; e.preventDefault(); row.items.splice(Number(b.dataset.rm), 1); draw(root); save(); };
+    $('#oc-l', root).onclick = (e) => { const b = e.target.closest('[data-rm]'); if (!b) return; e.preventDefault(); if (!confirm('Remover este item do checklist?')) return; row.items.splice(Number(b.dataset.rm), 1); draw(root); save(); };
     const f = $('#oc-f', root);
     if (f) f.onsubmit = (e) => { e.preventDefault(); const v = $('#oc-t', root).value.trim(); if (!v) return; row.items.push({ text: v, done: false }); $('#oc-t', root).value = ''; draw(root); save(); };
     const sd = $('#oc-send', root); if (sd) sd.onclick = () => { close(); sendSheet(s.id); };

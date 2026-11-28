@@ -152,7 +152,7 @@ function builder(a) {
     if (b.dataset.del !== undefined) { if (!confirm('Remover esta etapa?')) return; a.flow.nodes = N().filter((x) => x.id !== n.id); N().forEach((x) => { ['next', 'yes', 'no'].forEach((k) => { if (x[k] === n.id) x[k] = null; }); (x.buttons || []).forEach((bb) => { if (bb.next === n.id) bb.next = null; }); }); }
     if (b.dataset.up !== undefined) { const i = N().indexOf(n); if (i > 0) [N()[i - 1], N()[i]] = [N()[i], N()[i - 1]]; }
     if (b.dataset.ab !== undefined) (n.buttons ||= []).push({ title: '', next: null });
-    if (b.dataset.rb !== undefined) n.buttons.splice(Number(b.dataset.rb), 1);
+    if (b.dataset.rb !== undefined && confirm('Remover este botão?')) n.buttons.splice(Number(b.dataset.rb), 1);
     drawNodes();
   };
   view().querySelector('.fl-palette').onclick = (e) => {

@@ -607,6 +607,21 @@ begin
   return json_build_object('id', f.id, 'token', f.token, 'expires_at', f.expires_at);
 end $$;
 
+-- equipe: gerar um novo link para um formulário (as respostas já dadas continuam salvas)
+create or replace function public.renew_onboarding_form(p_id uuid, p_days int default 7) returns json
+language plpgsql security definer set search_path = public as $$
+declare f public.onboarding_forms;
+begin
+  if not public.is_reviewer() then raise exception 'Sem permissão'; end if;
+  update public.onboarding_forms
+     set token = replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''),
+         expires_at = now() + make_interval(days => greatest(1, least(coalesce(p_days, 7), 60))),
+         status = 'aberto', updated_at = now()
+   where id = p_id returning * into f;
+  if f.id is null then raise exception 'Formulário não encontrado'; end if;
+  return json_build_object('id', f.id, 'token', f.token, 'expires_at', f.expires_at);
+end $$;
+
 -- PÚBLICO (cliente sem login): abrir o onboarding
 create or replace function public.get_onboarding(p_token text) returns json
 language plpgsql stable security definer set search_path = public as $$
@@ -1289,6 +1304,7 @@ grant select, insert, update, delete on public.events to authenticated;
 grant select, insert, update, delete on public.task_checklist to authenticated;
 grant select, insert, update, delete on public.onboarding_templates, public.onboarding_forms, public.onboarding_checklists to authenticated;
 grant execute on function public.new_onboarding_form(uuid, uuid, int) to authenticated;
+grant execute on function public.renew_onboarding_form(uuid, int) to authenticated;
 grant execute on function public.google_status() to authenticated;
 grant select, insert, update, delete on public.automations to authenticated;
 grant select, update on public.automation_runs to authenticated;

@@ -413,6 +413,7 @@ function checklistBlock(root, rootId) {
   $('#ck-list', root).onclick = async (e) => {
     const b = e.target.closest('[data-rm]'); if (!b) return;
     e.preventDefault();
+    if (!confirm('Remover este item do checklist?')) return;
     try { await api.deleteCheck(b.dataset.rm); items = items.filter((x) => x.id !== b.dataset.rm); draw(); } catch (er) { toast(er.message); }
   };
   $('#ck-f', root).onsubmit = async (e) => {

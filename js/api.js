@@ -160,6 +160,7 @@ function supabaseApi() {
     async onbForms() { return ok(await sb.from('onboarding_forms').select('*').order('created_at', { ascending: false }).limit(300)); },
     async newOnbForm(templateId, clientId, days) { return ok(await sb.rpc('new_onboarding_form', { p_template: templateId, p_client: clientId, p_days: days })); },
     async deleteOnbForm(id) { ok(await sb.from('onboarding_forms').delete().eq('id', id)); },
+    async renewOnbForm(id, days) { return ok(await sb.rpc('renew_onboarding_form', { p_id: id, p_days: days })); },
     async onbChecklists(kind) { return ok(await sb.from('onboarding_checklists').select('*').eq('kind', kind)); },
     async saveOnbChecklist(row) {
       const r = { kind: row.kind, client_id: row.client_id || null, profile_id: row.profile_id || null, items: row.items, updated_at: new Date().toISOString() };
@@ -619,6 +620,7 @@ function demoApi() {
       onbF.unshift(f); return wait({ id: f.id, token: f.token, expires_at: f.expires_at });
     },
     async deleteOnbForm(id) { onbF.splice(onbF.findIndex((x) => x.id === id), 1); },
+    async renewOnbForm(id, days) { const f = onbF.find((x) => x.id === id); f.expires_at = new Date(Date.now() + days * 864e5).toISOString(); return wait({ id, token: f.token, expires_at: f.expires_at }); },
     async onbChecklists(kind) { return wait(onbC.filter((x) => x.kind === kind)); },
     async saveOnbChecklist(row) { if (row.id) { Object.assign(onbC.find((x) => x.id === row.id), row); return wait(row); } const x = { ...row, id: uid() }; onbC.push(x); return wait(x); },
     async checklist(rootId) { return wait(checks.filter((c) => c.root_id === rootId)); },

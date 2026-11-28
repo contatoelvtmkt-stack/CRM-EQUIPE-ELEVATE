@@ -1386,3 +1386,6 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 
 .logo-mark { display: none; }
 [data-theme=light] .logo-mark { content: url('../assets/img/simbolo-preto.svg'); }
+.ob-exp { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; } .ob-exp .btn { width: auto; } .ob-exp .btn svg { width: 16px; height: 16px; } .ap-box .ob-exp { margin-bottom: 0; }
+[hidden] { display: none !important; }
+.seg button svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; }

@@ -817,7 +817,7 @@ export async function viewPerfil() {
     try { state.me = await api.uploadPhoto(file); syncMe(); toast('Foto atualizada!'); viewPerfil(); } catch (er) { toast(er.message); }
   };
   $('#ph-in').onchange = upload; $('#ph-in2').onchange = upload;
-  const del = $('#ph-del'); if (del) del.onclick = async () => { state.me = await api.removePhoto(); syncMe(); viewPerfil(); };
+  const del = $('#ph-del'); if (del) del.onclick = async () => { if (!confirm('Remover sua foto de perfil?')) return; state.me = await api.removePhoto(); syncMe(); viewPerfil(); };
   $('#avg').onclick = async (e) => {
     const b = e.target.closest('[data-a]'); if (!b) return;
     state.me = await api.updateProfile(state.me.id, { avatar: b.dataset.a });

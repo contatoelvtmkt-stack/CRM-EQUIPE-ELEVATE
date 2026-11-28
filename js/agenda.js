@@ -17,7 +17,7 @@ const store = { get: (k) => { try { return localStorage.getItem(k); } catch { re
 
 let cursor = null; // 'AAAA-MM'
 let scope = 'agencia';
-const opt = () => ({ entregas: store.get('elvt-ag-ent') !== '0', datas: store.get('elvt-ag-dat') !== '0', posts: store.get('elvt-ag-pos') !== '0' });
+const opt = () => ({ google: store.get('elvt-ag-goo') !== '0', entregas: store.get('elvt-ag-ent') !== '0', datas: store.get('elvt-ag-dat') !== '0', posts: store.get('elvt-ag-pos') !== '0' });
 
 export async function viewAgenda() {
   const today = todayBR();
@@ -30,17 +30,23 @@ export async function viewAgenda() {
   const gridEnd = days[41];
   const o = opt();
   const rev = isReviewer();
-  const [evs, pipe, mine] = await Promise.all([
+  const [evs, pipe, mine, gevs] = await Promise.all([
     api.events(brIso(gridStart), brIso(addDays(gridEnd, 1))).catch((e) => { toast(e.message); return []; }),
     rev ? api.pipeline().catch(() => []) : Promise.resolve([]),
-    rev ? Promise.resolve([]) : api.tasks({ from: gridStart, to: gridEnd, userId: state.me.id }).catch(() => [])
+    rev ? Promise.resolve([]) : api.tasks({ from: gridStart, to: gridEnd, userId: state.me.id }).catch(() => []),
+    o.google ? google.events(brIso(gridStart), brIso(addDays(gridEnd, 1))) : Promise.resolve([])
   ]);
+  const linked = new Set(evs.map((e) => e.google_event_id).filter(Boolean));
   const tasks = rev ? pipe : mine;
   const items = [];
   const myOnly = scope === 'minha';
   for (const e of evs) {
     if (myOnly && !(e.created_by === state.me.id || (e.attendees || []).includes(state.me.id))) continue;
     items.push({ day: dayOf(e.starts_at), sort: e.all_day ? '00' : e.starts_at, t: e.all_day ? '' : hm(e.starts_at), title: e.title, kind: e.kind, ev: e });
+  }
+  if (!myOnly) for (const e of gevs) {
+    if (linked.has(e.id)) continue; // já está na agenda do CRM
+    items.push({ day: dayOf(e.starts_at), sort: e.all_day ? '00' : e.starts_at, t: e.all_day ? '' : hm(e.starts_at), title: e.title, kind: 'google', g: e });
   }
   if (o.entregas) for (const t of tasks) {
     if (!t.due_date || t.due_date < gridStart || t.due_date > gridEnd || t.stage === 'concluido') continue;
@@ -72,6 +78,7 @@ export async function viewAgenda() {
             <h2>${MONTHS_FULL[m - 1]} de ${y}</h2><button class="linkish" data-mv="0">Hoje</button></div>
           <div class="ag-tools">
             <div class="ag-seg"><button data-sc="agencia" class="${scope === 'agencia' ? 'on' : ''}">Agência</button><button data-sc="minha" class="${scope === 'minha' ? 'on' : ''}">Minha agenda</button></div>
+            ${google.connected() ? `<label class="ag-ck"><input type="checkbox" data-o="goo" ${o.google ? 'checked' : ''}> Google Agenda</label>` : ''}
             <label class="ag-ck"><input type="checkbox" data-o="ent" ${o.entregas ? 'checked' : ''}> Entregas</label>
             <label class="ag-ck"><input type="checkbox" data-o="pos" ${o.posts ? 'checked' : ''}> Posts</label>
             <label class="ag-ck"><input type="checkbox" data-o="dat" ${o.datas ? 'checked' : ''}> Datas comemorativas</label>
@@ -89,12 +96,12 @@ export async function viewAgenda() {
               <span class="n">${Number(d.slice(8))}</span>
               ${all.slice(0, 3).map((it) => it.data
                 ? `<span class="ag-it k-data" title="${esc(it.data.name)}">✦ ${esc(it.data.name)}</span>`
-                : `<button class="ag-it k-${it.kind}" ${it.ev ? `data-ev="${it.ev.id}"` : `data-task="${it.task.id}"`} title="${esc(it.title)}">${it.t ? `${it.t} ` : ''}${esc(it.title)}</button>`).join('')}
+                : `<button class="ag-it k-${it.kind}" ${it.ev ? `data-ev="${it.ev.id}"` : it.g ? `data-gev="${esc(it.g.id)}"` : `data-task="${it.task.id}"`} title="${esc(it.title)}">${it.t ? `${it.t} ` : ''}${esc(it.title)}</button>`).join('')}
               ${all.length > 3 ? `<button class="ag-more" data-day="${d}">+${all.length - 3} mais</button>` : ''}
             </div>`;
           }).join('')}
         </div>
-        <div class="ag-legend"><span class="k-reuniao">Reunião</span><span class="k-gravacao">Gravação</span><span class="k-entrega">Entrega</span><span class="k-post">Post</span><span class="k-data">Data comemorativa</span><span class="k-evento">Evento / outro</span></div>
+        <div class="ag-legend"><span class="k-reuniao">Reunião</span><span class="k-gravacao">Gravação</span><span class="k-entrega">Entrega</span><span class="k-post">Post</span><span class="k-data">Data comemorativa</span>${google.connected() ? '<span class="k-google">Google Agenda</span>' : ''}<span class="k-evento">Evento / outro</span></div>
       </div>
       <aside class="ag-side">
         <section class="card ag-next rise"><h3>${ico('agenda', I.spark)} Próximas datas para pauta</h3>
@@ -104,7 +111,7 @@ export async function viewAgenda() {
       </aside>
     </div>`;
 
-  const all = { evs, tasks };
+  const all = { evs, tasks, gevs };
   view().querySelector('.ag-bar').onclick = (e) => {
     const mv = e.target.closest('[data-mv]');
     if (mv) {
@@ -122,6 +129,7 @@ export async function viewAgenda() {
   $('#ag-new').onclick = $('#ag-new2').onclick = () => eventSheet({ date: today });
   view().querySelector('.ag-grid').onclick = (e) => {
     const ev = e.target.closest('[data-ev]'); if (ev) return eventSheet(all.evs.find((x) => x.id === ev.dataset.ev));
+    const ge = e.target.closest('[data-gev]'); if (ge) return googleEventSheet(all.gevs.find((x) => x.id === ge.dataset.gev));
     const tk = e.target.closest('[data-task]'); if (tk) { const t = all.tasks.find((x) => x.id === tk.dataset.task); if (t) taskSheet(t); return; }
     const more = e.target.closest('.ag-more');
     const cell = e.target.closest('[data-day]');
@@ -137,9 +145,9 @@ function dayList(day, its, ds, all) {
     <div class="sheet-head"><div><small class="muted">Agenda</small><h2>${Number(dd)} de ${MONTHS[Number(mm) - 1]} de ${yy}</h2></div><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
     <div class="vg-agenda card" style="padding:4px 14px">
       ${ds.map((x) => `<div class="vg-ev k-data"><span class="t">${I.spark}</span><div><b>${esc(x.name)}</b><small>Data comemorativa</small></div></div>`).join('')}
-      ${its.map((it) => `<div class="vg-ev k-${it.kind}" ${it.ev ? `data-ev="${it.ev.id}"` : `data-task="${it.task.id}"`}><span class="t">${it.t || '—'}</span>
-        <div><b>${esc(it.title)}</b><small>${it.kind === 'post' ? 'Post' : EV_KINDS[it.kind]}${(it.ev?.client_id || it.task?.client_id) ? ' · ' + esc(clientName(it.ev?.client_id || it.task?.client_id)) : ''}</small></div>
-        ${it.ev?.meet_url ? `<a class="btn btn-white btn-sm" href="${esc(it.ev.meet_url)}" target="_blank" rel="noopener">Entrar</a>` : ''}</div>`).join('')}
+      ${its.map((it) => `<div class="vg-ev k-${it.kind}" ${it.ev ? `data-ev="${it.ev.id}"` : it.g ? `data-gev="${esc(it.g.id)}"` : `data-task="${it.task.id}"`}><span class="t">${it.t || '—'}</span>
+        <div><b>${esc(it.title)}</b><small>${it.kind === 'post' ? 'Post' : it.kind === 'google' ? 'Google Agenda' : EV_KINDS[it.kind]}${(it.ev?.client_id || it.task?.client_id) ? ' · ' + esc(clientName(it.ev?.client_id || it.task?.client_id)) : ''}</small></div>
+        ${(it.ev?.meet_url || it.g?.meet_url) ? `<a class="btn btn-white btn-sm" href="${esc(it.ev?.meet_url || it.g.meet_url)}" target="_blank" rel="noopener">Entrar</a>` : ''}</div>`).join('')}
       ${!its.length && !ds.length ? '<p class="muted" style="font-size:13px;padding:10px 0">Nada marcado.</p>' : ''}
     </div>
     <div class="actions"><button class="btn btn-red" id="dl-new">${I.plus} Novo compromisso neste dia</button></div>`,
@@ -148,6 +156,7 @@ function dayList(day, its, ds, all) {
     root.querySelector('.vg-agenda').onclick = (e) => {
       if (e.target.closest('a')) return;
       const ev = e.target.closest('[data-ev]'); if (ev) { close(); eventSheet(all.evs.find((x) => x.id === ev.dataset.ev)); }
+      const ge = e.target.closest('[data-gev]'); if (ge) { close(); googleEventSheet(all.gevs.find((x) => x.id === ge.dataset.gev)); }
       const tk = e.target.closest('[data-task]'); if (tk) { close(); const t = all.tasks.find((x) => x.id === tk.dataset.task); if (t) taskSheet(t); }
     };
   });
@@ -226,4 +235,20 @@ export function eventSheet(e = {}) {
       try { await api.deleteEvent(e.id); close(); toast('Compromisso excluído.'); if (state.tab === 'agenda') viewAgenda(); else state.render(); } catch (er) { $('#ev-err', root).textContent = er.message; }
     };
   });
+}
+
+// compromisso que veio do Google Agenda da agência (só leitura; editar no Google)
+export function googleEventSheet(e) {
+  if (!e) return;
+  const d = dayOf(e.starts_at); const [yy, mm, dd] = d.split('-');
+  openSheet(`
+    <div class="sheet-head"><div><small class="muted">${google.logo} Google Agenda</small><h2>${esc(e.title)}</h2></div><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
+    <p style="margin-bottom:12px">${Number(dd)} de ${MONTHS[Number(mm) - 1]} de ${yy}${e.all_day ? ' · dia inteiro' : ` · ${hm(e.starts_at)} – ${hm(e.ends_at)}`}</p>
+    ${e.location ? `<p class="muted" style="margin-bottom:12px">${esc(e.location)}</p>` : ''}
+    ${e.description ? `<p style="white-space:pre-wrap;line-height:1.5;margin-bottom:12px">${esc(e.description)}</p>` : ''}
+    ${e.attendees?.length ? `<p class="muted" style="font-size:13px;margin-bottom:12px">Participantes: ${e.attendees.map(esc).join(', ')}</p>` : ''}
+    <div class="actions">
+      ${e.meet_url ? `<a class="btn btn-red" href="${esc(e.meet_url)}" target="_blank" rel="noopener">${I.camera} Entrar na reunião</a>` : ''}
+      <a class="btn btn-ghost" href="${esc(e.html_link || 'https://calendar.google.com/')}" target="_blank" rel="noopener">Abrir no Google Agenda</a>
+    </div>`, () => {});
 }

@@ -36,6 +36,15 @@ export const google = {
     const r = await api.google({ action: 'meet', event: { title: ev.title, description: ev.description, location: ev.location, starts_at: ev.starts_at, ends_at: ev.ends_at, all_day: ev.all_day, attendees: ev.attendees } });
     return r;
   },
+  // eventos do Google Agenda da agência (com cache curto para não pedir a cada clique)
+  _cache: new Map(),
+  async events(fromIso, toIso) {
+    if (!this.connected()) return [];
+    const k = `${fromIso}|${toIso}`; const c = this._cache.get(k);
+    if (c && Date.now() - c.t < 60000) return c.v;
+    try { const r = await api.google({ action: 'list_events', from: fromIso, to: toIso }); const v = r.events || []; this._cache.set(k, { t: Date.now(), v }); return v; }
+    catch (e) { toast(`Google Agenda: ${e.message}`); return []; }
+  },
   async driveFolder(clientId) { return api.google({ action: 'drive_folder', client_id: clientId }); },
   connectCard() {
     const on = this.connected();

@@ -139,6 +139,32 @@ Deno.serve(async (req) => {
       await db('google_agency?id=eq.1', { method: 'DELETE' });
       return json({ ok: true });
     }
+    if (body.action === 'list_events') {
+      // eventos que já existem no Google Agenda da agência, para aparecer na Agenda do CRM
+      const [conn] = await db('google_agency?id=eq.1&select=id');
+      if (!conn) return json({ connected: false, events: [] });
+      const token = await accessToken();
+      const timeMin = new Date(body.from || Date.now() - 31 * 864e5).toISOString();
+      const timeMax = new Date(body.to || Date.now() + 62 * 864e5).toISOString();
+      const out: Obj[] = [];
+      let pageToken = '';
+      for (let i = 0; i < 5; i++) {
+        const q = new URLSearchParams({ timeMin, timeMax, singleEvents: 'true', orderBy: 'startTime', maxResults: '250', ...(pageToken ? { pageToken } : {}) });
+        const d = await g(token, `https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`);
+        for (const e of d.items ?? []) {
+          if (e.status === 'cancelled') continue;
+          out.push({
+            id: e.id, title: e.summary || '(sem título)', all_day: !!e.start?.date,
+            starts_at: e.start?.dateTime || `${e.start?.date}T00:00:00-03:00`, ends_at: e.end?.dateTime || `${e.end?.date}T00:00:00-03:00`,
+            location: e.location || '', description: String(e.description || '').slice(0, 2000),
+            meet_url: e.hangoutLink || e.conferenceData?.entryPoints?.find((x: Obj) => x.entryPointType === 'video')?.uri || null,
+            html_link: e.htmlLink, attendees: (e.attendees || []).map((a: Obj) => a.email).filter(Boolean).slice(0, 30)
+          });
+        }
+        pageToken = d.nextPageToken || ''; if (!pageToken) break;
+      }
+      return json({ connected: true, events: out });
+    }
     if (body.action === 'meet') {
       const ev = body.event ?? {};
       const token = await accessToken();

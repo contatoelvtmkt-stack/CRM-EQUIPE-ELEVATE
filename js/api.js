@@ -617,6 +617,7 @@ function demoApi() {
     async google(body) {
       if (body.action === 'start') { sessionStorage.setItem('demo-google', '1'); return { url: body.return_to + (body.return_to.includes('?') ? '&' : '?') + 'google=ok' }; }
       if (body.action === 'disconnect') { sessionStorage.removeItem('demo-google'); return { ok: true }; }
+      if (body.action === 'list_events') { const at = (d, h) => { const x = new Date(); x.setDate(x.getDate() + d); x.setHours(h, 0, 0, 0); return x.toISOString(); }; return wait({ connected: true, events: [{ id: 'g1', title: 'Call com fornecedor (Google)', starts_at: at(0, 16), ends_at: at(0, 17), all_day: false, meet_url: 'https://meet.google.com/xyz', html_link: 'https://calendar.google.com/', location: '' }, { id: 'g2', title: 'Feriado bancário', starts_at: at(3, 0), ends_at: at(4, 0), all_day: true, html_link: 'https://calendar.google.com/', location: '' }] }); }
       if (body.action === 'meet') return wait({ meet_url: 'https://meet.google.com/abc-defg-hij', event_id: 'demo' });
       if (body.action === 'drive_folder') { const c = clients.find((x) => x.id === body.client_id); c.drive_folder_url = c.drive_folder_url || 'https://drive.google.com/drive/'; return wait({ url: c.drive_folder_url }); }
       return {};

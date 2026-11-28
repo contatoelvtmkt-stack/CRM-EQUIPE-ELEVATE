@@ -68,13 +68,16 @@ export async function viewVisao() {
   const ws = weekStart(d);
   const rev = isReviewer(), mgr = isManager();
   const dayStart = new Date(`${d}T00:00:00-03:00`).toISOString(), dayEnd = new Date(`${addDays(d, 1)}T00:00:00-03:00`).toISOString();
-  const [week, evs, pipe, fbs, teamDay] = await Promise.all([
+  const { google } = await import('./google.js');
+  const [week, evs, pipe, fbs, teamDay, gevs] = await Promise.all([
     api.tasks({ from: ws, to: addDays(ws, 6), userId: state.me.id }),
     api.events(dayStart, dayEnd).catch(() => []),
     rev ? api.pipeline().catch(() => []) : Promise.resolve([]),
     rev ? api.feedbacks().catch(() => []) : Promise.resolve([]),
-    (rev || mgr) ? api.tasks({ date: d }).catch(() => []) : Promise.resolve([])
+    (rev || mgr) ? api.tasks({ date: d }).catch(() => []) : Promise.resolve([]),
+    google.events(dayStart, dayEnd)
   ]);
+  const gLinked = new Set(evs.map((e) => e.google_event_id).filter(Boolean));
   const list = week.filter((t) => t.task_date === d).sort(sortTasks);
   const c = summary(list);
   const late = week.filter((t) => isLate(t) && t.task_date <= today).length;
@@ -86,6 +89,7 @@ export async function viewVisao() {
   const datas = datasEntre(d, addDays(d, 0));
   const agenda = [
     ...myEvs.map((e) => ({ t: e.all_day ? '' : hm(e.starts_at), sort: e.starts_at, kind: e.kind, title: e.title, sub: [clientName(e.client_id), e.location].filter(Boolean).join(' · '), meet: e.meet_url, ev: e.id })),
+    ...gevs.filter((e) => !gLinked.has(e.id)).map((e) => ({ t: e.all_day ? '' : hm(e.starts_at), sort: e.starts_at, kind: 'google', title: e.title, sub: 'Google Agenda', meet: e.meet_url, gev: e.id })),
     ...posts.map((t) => ({ t: hm(t.post_at), sort: t.post_at, kind: 'post', title: t.title, sub: `${clientName(t.client_id) || 'Sem cliente'} · ${t.publish_status === 'publicado' ? 'publicado' : t.scheduled_at ? 'agendado' : 'post do dia'}`, task: t.id })),
     ...dues.map((t) => ({ t: '', sort: `${d}T23:59`, kind: 'entrega', title: t.title, sub: `Entrega de ${firstName(person(t.assigned_to).name)}${t.client_id ? ' · ' + clientName(t.client_id) : ''}`, task: t.id }))
   ].sort((a, b) => a.sort.localeCompare(b.sort));
@@ -141,9 +145,9 @@ export async function viewVisao() {
           <div class="section-title"><h2>Agenda do dia</h2><button class="linkish" data-go="agenda">Ver agenda ${I.arrow}</button></div>
           <section class="card vg-agenda rise">
             ${datas.map((x) => `<div class="vg-ev k-data"><span class="t">${I.spark}</span><div><b>${esc(x.name)}</b><small>Data comemorativa · bom para pauta</small></div></div>`).join('')}
-            ${agenda.length ? agenda.map((a) => `<div class="vg-ev k-${a.kind}" ${a.task ? `data-task="${a.task}"` : ''} ${a.ev ? `data-ev="${a.ev}"` : ''}>
+            ${agenda.length ? agenda.map((a) => `<div class="vg-ev k-${a.kind}" ${a.task ? `data-task="${a.task}"` : ''} ${a.ev ? `data-ev="${a.ev}"` : ''} ${a.gev ? `data-gev="${esc(a.gev)}"` : ''}>
               <span class="t">${a.t || '—'}</span>
-              <div><b>${esc(a.title)}</b><small>${a.kind === 'post' ? 'Post' : EV_KIND[a.kind] || 'Entrega'}${a.sub ? ` · ${esc(a.sub)}` : ''}</small></div>
+              <div><b>${esc(a.title)}</b><small>${a.kind === 'post' ? 'Post' : a.kind === 'google' ? '' : EV_KIND[a.kind] || 'Entrega'}${a.sub ? `${a.kind === 'google' ? '' : ' · '}${esc(a.sub)}` : ''}</small></div>
               ${a.meet ? `<a class="btn btn-white btn-sm" href="${esc(a.meet)}" target="_blank" rel="noopener">Entrar</a>` : ''}</div>`).join('')
               : (datas.length ? '' : '<p class="muted" style="font-size:13px;padding:6px 2px">Nada marcado para este dia.</p>')}
           </section>
@@ -160,6 +164,8 @@ export async function viewVisao() {
     if (e.target.closest('a')) return;
     const t = e.target.closest('[data-task]');
     if (t) { const task = [...pipe, ...list].find((x) => x.id === t.dataset.task); if (task) taskSheet(task); }
+    const ge = e.target.closest('[data-gev]');
+    if (ge) { import('./agenda.js').then((m) => m.googleEventSheet(gevs.find((x) => x.id === ge.dataset.gev))); return; }
     const ev = e.target.closest('[data-ev]');
     if (ev) { state.agendaFocus = ev.dataset.ev; state.tab = 'agenda'; state.render(); }
   };

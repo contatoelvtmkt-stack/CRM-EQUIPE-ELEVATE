@@ -1077,7 +1077,7 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 .vg-ev b { display: block; font-weight: 500; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vg-ev small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vg-ev > div { border-left: 3px solid var(--kc, var(--line-hi)); padding-left: 10px; min-width: 0; }
-.vg-ev.k-reuniao { --kc: #2f9be0; } .vg-ev.k-gravacao { --kc: #9b5de5; } .vg-ev.k-post { --kc: #e0508f; } .vg-ev.k-entrega { --kc: var(--red); } .vg-ev.k-data { --kc: #e0912e; } .vg-ev.k-evento, .vg-ev.k-outro { --kc: #14a3a3; }
+.vg-ev.k-google { --kc: #4285f4; } .k-reuniao { --kc: #2f9be0; } .vg-ev.k-gravacao { --kc: #9b5de5; } .vg-ev.k-post { --kc: #e0508f; } .vg-ev.k-entrega { --kc: var(--red); } .vg-ev.k-data { --kc: #e0912e; } .vg-ev.k-evento, .vg-ev.k-outro { --kc: #14a3a3; }
 .vg-team .person { padding: 10px 12px; }
 .section-title .linkish { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
 .section-title .linkish svg { width: 14px; height: 14px; }
@@ -1410,3 +1410,4 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 .qa .btn { width: auto; justify-self: start; }
 .qa-body { display: grid; gap: 0; margin-top: 8px; }
 .qa-note { font-size: 12px; line-height: 1.45; margin-top: 6px; }
+.k-google { --kc: #4285f4; }

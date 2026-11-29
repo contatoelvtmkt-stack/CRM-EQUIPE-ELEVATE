@@ -442,12 +442,35 @@ function enableDrag(root, onDrop) {
 // =====================================================================
 // RANKING: corrida dos bichinhos
 // =====================================================================
+const RK_PERIODS = [['sempre', 'Desde o início'], ['mes', 'Este mês'], ['mes_ant', 'Mês passado'], ['30', 'Últimos 30 dias'], ['ano', 'Este ano'], ['custom', 'Personalizado']];
+function rankRange(k) {
+  const t = todayBR(), y = t.slice(0, 4), m = t.slice(0, 7);
+  if (k === 'mes') return [`${m}-01`, t];
+  if (k === 'mes_ant') { const d = new Date(`${m}-01T12:00:00Z`); d.setUTCDate(0); const e = d.toISOString().slice(0, 10); return [`${e.slice(0, 7)}-01`, e]; }
+  if (k === '30') return [addDays(t, -29), t];
+  if (k === 'ano') return [`${y}-01-01`, t];
+  if (k === 'custom') return [state.rkFrom || addDays(t, -29), state.rkTo || t];
+  return null;
+}
 export async function viewRanking() {
   state.people = await api.profiles();
-  const ppl = [...state.people].sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name));
+  const per = state.rkPeriod || 'sempre';
+  const range = rankRange(per);
+  let counts = null;
+  if (range) {
+    const rows = await api.starDays(range[0], range[1]).catch((e) => { toast(e.message); return []; });
+    counts = {}; rows.forEach((r) => { counts[r.user_id] = (counts[r.user_id] || 0) + 1; });
+  }
+  const starsOf = (p) => (counts ? counts[p.id] || 0 : p.stars);
+  const ppl = [...state.people].map((p) => ({ ...p, stars: starsOf(p) })).sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name));
   const max = Math.max(1, ...ppl.map((p) => p.stars));
   view().innerHTML = `${topBar('Dias perfeitos viram estrelas', 'Ranking')}
     <div class="page">
+      <div class="rk-filter rise">
+        <div class="seg" id="rk-p">${RK_PERIODS.map(([k, l]) => `<button type="button" data-v="${k}" class="${per === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        ${per === 'custom' ? `<div class="row2" style="margin-top:8px"><div class="field" style="margin:0"><label for="rk-de">De</label><input class="input" type="date" id="rk-de" value="${range[0]}"></div><div class="field" style="margin:0"><label for="rk-ate">Até</label><input class="input" type="date" id="rk-ate" value="${range[1]}"></div></div>` : ''}
+        ${range ? `<small class="muted">Estrelas ganhas de ${fmtShort(range[0])} a ${fmtShort(range[1])}</small>` : '<small class="muted">Total de estrelas acumuladas</small>'}
+      </div>
       <section class="hero rise" style="--i:1;margin-top:10px">
         <div class="label"><b>Como ganhar</b></div>
         <p style="margin-top:8px;line-height:1.5">Entregue <b>todas</b> as demandas do dia, dentro do prazo, e ganhe <b style="color:var(--red)">1 estrela</b>. Quem tem mais estrelas corre na frente.</p>
@@ -474,6 +497,9 @@ export async function viewRanking() {
         </div>`).join('')}</div>
     </div>`;
   bindCommon();
+  $('#rk-p').onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.rkPeriod = b.dataset.v; viewRanking(); };
+  const de = $('#rk-de'), ate = $('#rk-ate');
+  if (de) de.onchange = ate.onchange = () => { if (de.value && ate.value && de.value <= ate.value) { state.rkFrom = de.value; state.rkTo = ate.value; viewRanking(); } else toast('Confira as datas: o início precisa ser antes do fim.'); };
 }
 
 // =====================================================================

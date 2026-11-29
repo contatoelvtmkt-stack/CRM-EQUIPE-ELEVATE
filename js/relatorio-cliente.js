@@ -48,10 +48,10 @@ function header(d) {
 function feedbackBox(fb) {
   let stars = fb?.stars || 0;
   const html = `<section class="rc-fb card glow rise" id="fb">
-    <div class="rc-fb-t"><div><b>O que você achou deste relatório?</b><small>${fb ? `Você avaliou em ${fmtDate(fb.updated_at)}. Pode mudar quando quiser.` : 'Sua opinião ajuda a Elevate a melhorar o seu trabalho.'}</small></div></div>
+    <div class="rc-fb-t"><div><b>Como você avalia a Elevate?</b><small>${fb ? `Você avaliou em ${fmtDate(fb.updated_at)}. Pode mudar quando quiser.` : 'Sua opinião nos ajuda a melhorar.'}</small></div></div>
     <div class="rc-stars" id="st" role="radiogroup" aria-label="Avaliação de 1 a 5 estrelas">${[1, 2, 3, 4, 5].map((n) => `<button type="button" role="radio" aria-checked="${n === stars}" aria-label="${n} estrela${n > 1 ? 's' : ''}" data-s="${n}" class="${n <= stars ? 'on' : ''}">${STAR}</button>`).join('')}
       <span class="rc-lbl" id="st-l">${stars ? LABELS[stars] : 'Toque nas estrelas'}</span></div>
-    <textarea class="input" id="fb-t" rows="3" maxlength="3000" placeholder="Conte o que achou dos resultados, sugestões ou dúvidas (opcional)">${esc(fb?.comment || '')}</textarea>
+    <textarea class="input" id="fb-t" rows="3" maxlength="3000" placeholder="Conte-nos o que você achou dos resultados. Dê feedbacks, sugestões ou tire suas dúvidas. (Opcional)">${esc(fb?.comment || '')}</textarea>
     <p class="err" id="fb-err"></p>
     <button class="btn btn-red" id="fb-send">${fb ? 'Atualizar avaliação' : 'Enviar avaliação'}</button>
   </section>`;

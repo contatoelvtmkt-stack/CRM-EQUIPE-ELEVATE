@@ -10,11 +10,50 @@ export { DEFAULT_TEMPLATE, SURVEY_TEMPLATE };
 export const Q_TYPES = { estrelas: 'Estrelas (1 a 5)', nota: 'Nota de 0 a 10', texto: 'Resposta curta', longo: 'Parágrafo', escolha: 'Uma opção', multipla: 'Várias opções', email: 'E-mail', telefone: 'Telefone', data: 'Data', arquivo: 'Arquivo / imagem' };
 
 export const CHECK_DEFAULTS = {
-  cliente: ['Contrato assinado', 'Primeiro pagamento confirmado', 'Formulário de onboarding respondido', 'Instagram e página do Facebook compartilhados com a Elevate', 'Conta de anúncios compartilhada', 'Pasta do cliente criada no Drive', 'Logo e identidade visual recebidos', 'Reunião de kickoff realizada', 'Grupo de WhatsApp criado', 'Planejamento do primeiro mês aprovado'],
-  funcionario: ['Conta no CRM criada e função definida', 'E-mail, Drive e Meta Business liberados', 'Apresentação ao time', 'Leitura do manual da marca Elevate', 'Treinamento no CRM (Kanban, status do dia, aprovação)', 'Acompanhar uma entrega com a gestora', 'Primeira tarefa entregue']
+  cliente: ['Contrato assinado', 'Primeiro pagamento confirmado', 'Grupo de WhatsApp criado', 'Formulário de onboarding respondido', 'Instagram e página do Facebook compartilhados com a Elevate', 'Conta de anúncios compartilhada', 'Pasta do cliente criada no Drive', 'Logo e identidade visual recebidos', 'Reunião de kickoff realizada', 'Planejamento do primeiro mês aprovado'],
+  funcionario: ['Integração ao time', 'Apresentação ao time', 'Leitura do manual da marca Elevate', 'Treinamento no CRM (Kanban, status do dia, aprovação)', 'Conta no CRM criada e função definida', 'E-mail, Drive e Meta Business liberados', 'Acompanhar uma entrega com a gestora', 'Primeira tarefa entregue']
 };
 const isPesq = (x) => (x?.kind || 'onboarding') === 'pesquisa';
 const kindOf = (x) => x?.kind || 'onboarding';
+// etapas padrão: as que o admin salvou nas Configurações, ou as da Elevate
+const checkDefaults = (kind) => (Array.isArray(state.settings?.onb_checklist?.[kind]) && state.settings.onb_checklist[kind].length ? state.settings.onb_checklist[kind] : CHECK_DEFAULTS[kind]);
+
+// arrastar e soltar para reordenar (mouse e toque) pela alça ⋮⋮
+export function sortable(list, itemSel, onMove) {
+  let drag = null;
+  list.addEventListener('pointerdown', (e) => {
+    const h = e.target.closest('.drag-h'); if (!h) return;
+    const it = h.closest(itemSel); if (!it) return;
+    e.preventDefault();
+    const items = [...list.querySelectorAll(itemSel)];
+    drag = { it, from: items.indexOf(it), y0: e.clientY };
+    it.classList.add('dragging'); h.setPointerCapture(e.pointerId);
+  });
+  list.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    drag.it.style.transform = `translateY(${e.clientY - drag.y0}px)`;
+    const others = [...list.querySelectorAll(itemSel)].filter((x) => x !== drag.it);
+    others.forEach((o) => o.classList.remove('drop-before', 'drop-after'));
+    const tgt = others.find((o) => { const r = o.getBoundingClientRect(); return e.clientY >= r.top && e.clientY <= r.bottom; });
+    if (tgt) { const r = tgt.getBoundingClientRect(); tgt.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-before' : 'drop-after'); }
+  });
+  const end = (e) => {
+    if (!drag) return;
+    const all = [...list.querySelectorAll(itemSel)];
+    const others = all.filter((x) => x !== drag.it);
+    let to = drag.from;
+    const tgt = others.find((o) => o.classList.contains('drop-before') || o.classList.contains('drop-after'));
+    if (tgt) { to = others.indexOf(tgt) + (tgt.classList.contains('drop-after') ? 1 : 0); }
+    others.forEach((o) => o.classList.remove('drop-before', 'drop-after'));
+    drag.it.classList.remove('dragging'); drag.it.style.transform = '';
+    const from = drag.from; drag = null;
+    if (to !== from) onMove(from, to);
+  };
+  list.addEventListener('pointerup', end); list.addEventListener('pointercancel', end);
+}
+const moveItem = (arr, from, to) => { const [x] = arr.splice(from, 1); arr.splice(to, 0, x); };
+const DRAG = '<span class="drag-h" title="Arraste para reordenar" aria-label="Arraste para reordenar">⋮⋮</span>';
+
 export const onbUrl = (token) => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}onboarding.html?t=${token}${api.demo ? '&demo' : ''}`;
 
 let tab = 'forms';
@@ -269,17 +308,47 @@ async function tabChecklists(kind) {
   const rowOf = (id) => rows.find((r) => r[key] === id);
   const pct = (r) => { const it = r?.items || []; return it.length ? Math.round((it.filter((x) => x.done).length / it.length) * 100) : 0; };
   $('#ob-body').innerHTML = `
-    <div class="section-title"><h2>${kind === 'cliente' ? 'Entrada de clientes' : mgr ? 'Entrada de funcionários' : 'Minha entrada na Elevate'}</h2><span>checklist com progresso</span></div>
+    <div class="section-title"><h2>${kind === 'cliente' ? 'Entrada de clientes' : mgr ? 'Entrada de funcionários' : 'Minha entrada na Elevate'}</h2>${state.me.role === 'admin' ? `<button class="btn btn-ghost btn-sm" id="oc-std" style="width:auto">${I.pencil} Etapas padrão</button>` : '<span>checklist com progresso</span>'}</div>
     <div class="list">${subjects.map((s, i) => { const r = rowOf(s.id); const p = pct(r); return `
       <button class="cl-task card rise ob-row" style="--i:${i}" data-s="${s.id}">
         ${s.p ? face(s.p, 40) : `<span class="client-logo cl-logo" style="width:40px;height:40px;--cc:${clientColor(s.c) || 'var(--line-hi)'}"><b style="font-size:12px">${esc(s.name.slice(0, 2).toUpperCase())}</b></span>`}
         <span class="info"><b>${esc(s.name)}</b><small>${r ? `${r.items.filter((x) => x.done).length}/${r.items.length} itens` : 'Checklist não iniciado'}${s.sub ? ' · ' + esc(s.sub) : ''}</small><span class="ob-prog"><i style="width:${p}%"></i></span></span>
         <span class="ob-pct ${p === 100 ? 'ok' : ''}">${r ? p + '%' : '—'}</span></button>`; }).join('') || emptyBox('Ninguém por aqui ainda.')}</div>`;
+  const std = $('#oc-std'); if (std) std.onclick = () => stdSheet(kind, () => tabChecklists(kind));
   $('#ob-body').onclick = (e) => {
     const b = e.target.closest('[data-s]'); if (!b) return;
     const s = subjects.find((x) => x.id === b.dataset.s);
-    checklistSheet(kind, s, rowOf(s.id) || { kind, [key]: s.id, items: CHECK_DEFAULTS[kind].map((text) => ({ text, done: false })) }, () => tabChecklists(kind));
+    checklistSheet(kind, s, rowOf(s.id) || { kind, [key]: s.id, items: checkDefaults(kind).map((text) => ({ text, done: false })) }, () => tabChecklists(kind));
   };
+}
+
+// admin: ordem e itens padrão para os próximos checklists (arraste para reordenar)
+function stdSheet(kind, after) {
+  const items = [...checkDefaults(kind)];
+  const draw = (root) => {
+    $('#sd-l', root).innerHTML = items.map((t, i) => `<div class="ck-item sd-item">${DRAG}<span class="sd-n">${i + 1}</span><input class="input" data-i="${i}" value="${esc(t)}" maxlength="200" aria-label="Etapa ${i + 1}"><button type="button" class="x" data-rm="${i}" aria-label="Remover etapa">${I.x}</button></div>`).join('');
+  };
+  openSheet(`
+    <div class="sheet-head"><div><small class="muted">${kind === 'cliente' ? 'Entrada de clientes' : 'Entrada de funcionários'}</small><h2>Etapas padrão</h2></div><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
+    <p class="muted" style="font-size:13px;margin-bottom:12px">Arraste pela alça ⋮⋮ para mudar a ordem. Vale para os próximos checklists; os que já começaram continuam como estão (dá para reordenar cada um também).</p>
+    <div class="ck-list" id="sd-l"></div>
+    <form class="ck-add" id="sd-f"><label class="sr" for="sd-t">Nova etapa</label><input class="input" id="sd-t" maxlength="200" placeholder="Adicionar etapa"><button class="btn btn-white" aria-label="Adicionar">${I.plus}</button></form>
+    <div class="actions"><button class="btn btn-red" id="sd-save">Salvar ordem ${I.arrow}</button><button class="btn btn-ghost" id="sd-reset">Voltar ao padrão Elevate</button></div>`,
+  (root, close) => {
+    draw(root);
+    const list = $('#sd-l', root);
+    sortable(list, '.sd-item', (from, to) => { moveItem(items, from, to); draw(root); });
+    list.oninput = (e) => { const i = e.target.dataset.i; if (i !== undefined) items[Number(i)] = e.target.value; };
+    list.onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b && confirm('Remover esta etapa do padrão?')) { items.splice(Number(b.dataset.rm), 1); draw(root); } };
+    $('#sd-f', root).onsubmit = (e) => { e.preventDefault(); const v = $('#sd-t', root).value.trim(); if (!v) return; items.push(v); $('#sd-t', root).value = ''; draw(root); };
+    $('#sd-reset', root).onclick = () => { if (!confirm('Voltar para as etapas padrão da Elevate?')) return; items.splice(0, items.length, ...CHECK_DEFAULTS[kind]); draw(root); };
+    $('#sd-save', root).onclick = (e) => busy(e.currentTarget, async () => {
+      const clean = items.map((t) => t.trim()).filter(Boolean);
+      const data = structuredClone(state.settings || {});
+      data.onb_checklist = { ...(data.onb_checklist || {}), [kind]: clean };
+      try { state.settings = (await api.saveSettings(data)) || data; close(); toast('Etapas padrão salvas.'); after(); } catch (er) { toast(er.message); }
+    });
+  });
 }
 
 function checklistSheet(kind, s, row, after) {
@@ -288,7 +357,7 @@ function checklistSheet(kind, s, row, after) {
     const done = row.items.filter((x) => x.done).length;
     $('#oc-p', root).textContent = `${done}/${row.items.length}`;
     $('#oc-bar', root).style.width = `${row.items.length ? (done / row.items.length) * 100 : 0}%`;
-    $('#oc-l', root).innerHTML = row.items.map((x, i) => `<label class="ck-item ${x.done ? 'done' : ''}">
+    $('#oc-l', root).innerHTML = row.items.map((x, i) => `<label class="ck-item ${x.done ? 'done' : ''}">${canEdit ? DRAG : ''}
       <input type="checkbox" data-i="${i}" ${x.done ? 'checked' : ''} ${canEdit ? '' : 'disabled'}><span class="box" aria-hidden="true"></span>
       <span class="txt">${esc(x.text)}${x.done && x.done_by ? `<small class="muted" style="display:block;font-size:11px">${esc(firstName(person(x.done_by).name))} · ${x.done_at ? new Date(x.done_at).toLocaleDateString('pt-BR') : ''}</small>` : ''}</span>
       ${canEdit ? `<button type="button" class="x" data-rm="${i}" aria-label="Remover item">${I.x}</button>` : ''}</label>`).join('');
@@ -303,6 +372,7 @@ function checklistSheet(kind, s, row, after) {
   (root, close) => {
     draw(root);
     if (!row.id) save();
+    if (canEdit) sortable($('#oc-l', root), '.ck-item', (from, to) => { moveItem(row.items, from, to); draw(root); save(); });
     $('#oc-l', root).onchange = (e) => {
       const i = e.target.dataset.i; if (i === undefined) return;
       Object.assign(row.items[Number(i)], { done: e.target.checked, done_by: e.target.checked ? state.me.id : null, done_at: e.target.checked ? new Date().toISOString() : null });

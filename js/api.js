@@ -176,6 +176,7 @@ function supabaseApi() {
     async addCheck(rootId, text, position) { return ok(await sb.from('task_checklist').insert({ root_id: rootId, text, position }).select().single()); },
     async setCheck(id, done) { return ok(await sb.from('task_checklist').update({ done, done_by: done ? await getUid() : null }).eq('id', id).select().single()); },
     async deleteCheck(id) { ok(await sb.from('task_checklist').delete().eq('id', id)); },
+    async starDays(from, to) { return ok(await sb.from('star_days').select('user_id,day,earned').gte('day', from).lte('day', to).eq('earned', true).limit(10000)); },
     async events(from, to) { return ok(await sb.from('events').select('*').gte('starts_at', from).lt('starts_at', to).order('starts_at')); },
     async saveEvent(e) {
       const row = { ...e }; delete row.id;
@@ -645,6 +646,11 @@ function demoApi() {
     async addCheck(rootId, text, position) { const c = { id: uid(), root_id: rootId, text, position, done: false, created_by: me.id }; checks.push(c); return wait(c); },
     async setCheck(id, done) { const c = checks.find((k) => k.id === id); Object.assign(c, { done, done_by: done ? me.id : null }); return wait(c); },
     async deleteCheck(id) { checks.splice(checks.findIndex((k) => k.id === id), 1); },
+    async starDays(from, to) {
+      const out = []; let d = from; let k = 0;
+      while (d <= to && k++ < 400) { people.forEach((p, i) => { if ((Number(d.slice(8)) + i * 3) % 4 === 0) out.push({ user_id: p.id, day: d, earned: true }); }); d = addDays(d, 1); }
+      return wait(out);
+    },
     async events(from, to) { return wait(events.filter((e) => e.starts_at >= from && e.starts_at < to).sort((a, b) => a.starts_at.localeCompare(b.starts_at))); },
     async saveEvent(e) {
       if (e.id) { const x = events.find((k) => k.id === e.id); Object.assign(x, e); return wait(x); }

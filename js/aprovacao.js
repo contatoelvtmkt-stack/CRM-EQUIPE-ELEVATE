@@ -126,6 +126,7 @@ function mediaHtml(files) {
       ${imgs.length > 1 ? `<button class="ap-nav prev" aria-label="Anterior">${ICON.prev}</button><button class="ap-nav next" aria-label="Próxima">${ICON.next}</button>
         <div class="ap-dots">${imgs.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
         <span class="ap-count"><b id="cur">1</b>/${imgs.length}</span>` : ''}
+      <span class="ap-zoom">Toque na arte para ampliar</span>
     </section>`;
   }
   vids.forEach((f, i) => {
@@ -204,7 +205,34 @@ function bindCarousel() {
   if (p) p.onclick = () => go(cur() - 1);
   if (nx) nx.onclick = () => go(cur() + 1);
   dots.forEach((d, k) => (d.onclick = () => go(k)));
-  document.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') go(cur() - 1); if (e.key === 'ArrowRight') go(cur() + 1); });
+  document.addEventListener('keydown', (e) => { if ($('.ap-lb')) return; if (e.key === 'ArrowLeft') go(cur() - 1); if (e.key === 'ArrowRight') go(cur() + 1); });
+  // toque na arte: abre em tela cheia
+  const srcs = [...track.querySelectorAll('img')].map((im) => im.src);
+  track.addEventListener('click', (e) => { const im = e.target.closest('img'); if (im) lightbox(srcs, srcs.indexOf(im.src)); });
+}
+
+function lightbox(srcs, start = 0) {
+  let i = Math.max(0, start);
+  const el = document.createElement('div');
+  el.className = 'ap-lb'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Arte em tela cheia');
+  const draw = () => {
+    el.innerHTML = `<img src="${esc(srcs[i])}" alt="Arte ${i + 1} de ${srcs.length}">
+      <button class="ap-lb-x" aria-label="Fechar">×</button>
+      ${srcs.length > 1 ? `<button class="ap-nav prev" aria-label="Anterior">${ICON.prev}</button><button class="ap-nav next" aria-label="Próxima">${ICON.next}</button><span class="ap-count"><b>${i + 1}</b>/${srcs.length}</span>` : ''}
+      <a class="ap-lb-open" href="${esc(srcs[i])}" target="_blank" rel="noopener">Abrir em nova aba</a>`;
+  };
+  const close = () => { el.remove(); document.removeEventListener('keydown', key); document.body.style.overflow = ''; };
+  const key = (e) => { if (e.key === 'Escape') close(); if (e.key === 'ArrowLeft' && i > 0) { i--; draw(); } if (e.key === 'ArrowRight' && i < srcs.length - 1) { i++; draw(); } };
+  el.onclick = (e) => {
+    if (e.target.closest('.ap-lb-open')) return;
+    if (e.target.closest('.prev')) { if (i > 0) { i--; draw(); } return; }
+    if (e.target.closest('.next')) { if (i < srcs.length - 1) { i++; draw(); } return; }
+    if (e.target.closest('.ap-lb-x') || e.target === el) close();
+  };
+  let x0 = null;
+  el.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  el.addEventListener('touchend', (e) => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (dx < -50 && i < srcs.length - 1) { i++; draw(); } else if (dx > 50 && i > 0) { i--; draw(); } });
+  draw(); document.body.appendChild(el); document.body.style.overflow = 'hidden'; document.addEventListener('keydown', key);
 }
 
 function bindDecision(d) {

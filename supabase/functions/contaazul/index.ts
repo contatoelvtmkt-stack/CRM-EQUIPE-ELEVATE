@@ -32,7 +32,7 @@ const API = 'https://api-v2.contaazul.com';
 const ORIGINS = clean(Deno.env.get('APP_ORIGINS')).split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
 const allowedReturn = (u: string) =>
   ORIGINS.some((o) => u === o || u.startsWith(o + '/')) ||
-  [/^https:\/\/crm-equipe-elevate\.vercel\.app\//, /^https:\/\/[a-z0-9-]+\.github\.io\//, /^http:\/\/localhost(:\d+)?\//].some((re) => re.test(u));
+  [/^https:\/\/crm\.elvtmkt\.com\.br(\/|$)/, /^https:\/\/crm-equipe-elevate\.vercel\.app\//, /^https:\/\/[a-z0-9-]+\.github\.io\//, /^http:\/\/localhost(:\d+)?\//].some((re) => re.test(u));
 
 const cors = {
   'Access-Control-Allow-Origin': '*',

@@ -22,7 +22,7 @@ const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.eve
 // só volta para endereços do próprio CRM
 // endereços extras do CRM (ex.: domínio na Hostinger) no secret APP_ORIGINS, separados por vírgula
 const ORIGINS = clean(Deno.env.get('APP_ORIGINS')).split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
-const ALLOWED = [/^https:\/\/crm-equipe-elevate\.vercel\.app\//, /^https:\/\/[a-z0-9-]+\.github\.io\//, /^https:\/\/[a-z0-9-]+-[a-z0-9-]+\.vercel\.app\//, /^http:\/\/localhost(:\d+)?\//,
+const ALLOWED = [/^https:\/\/crm\.elvtmkt\.com\.br(\/|$)/, /^https:\/\/crm-equipe-elevate\.vercel\.app\//, /^https:\/\/[a-z0-9-]+\.github\.io\//, /^https:\/\/[a-z0-9-]+-[a-z0-9-]+\.vercel\.app\//, /^http:\/\/localhost(:\d+)?\//,
   ...ORIGINS.map((o) => new RegExp('^' + o.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\/|$)'))];
 
 const cors = {

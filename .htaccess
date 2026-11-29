@@ -1,0 +1,38 @@
+# Hostinger (Apache/LiteSpeed): faz o que o vercel.json fazia na Vercel.
+Options -Indexes
+DirectoryIndex index.html
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # sempre em https
+  RewriteCond %{HTTPS} off
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+  # robôs de prévia (WhatsApp, Instagram…) recebem a prévia com a arte do post / logo do cliente
+  RewriteCond %{HTTP_USER_AGENT} (WhatsApp|facebookexternalhit|Facebot|Instagram|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|Googlebot|bingbot|Applebot|iMessage|redditbot|Pinterest|vkShare|Embedly) [NC]
+  RewriteRule ^aprovacao\.html$ og.php [QSA,L]
+  RewriteCond %{HTTP_USER_AGENT} (WhatsApp|facebookexternalhit|Facebot|Instagram|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|Googlebot|bingbot|Applebot|iMessage|redditbot|Pinterest|vkShare|Embedly) [NC]
+  RewriteRule ^relatorio\.html$ og.php?kind=relatorio [QSA,L]
+
+  # arquivos internos do projeto não ficam acessíveis
+  RewriteRule ^(\.git|sql|supabase|api)(/|$) - [F,L]
+  RewriteRule ^(README\.md|vercel\.json|package(-lock)?\.json)$ - [F,L]
+</IfModule>
+
+# links de cliente não aparecem no Google
+<IfModule mod_headers.c>
+  <FilesMatch "^(aprovacao|relatorio|onboarding)\.html$">
+    Header set X-Robots-Tag "noindex"
+  </FilesMatch>
+  # o CRM sempre carrega a versão nova dos arquivos depois de uma atualização
+  <FilesMatch "\.(html|js|css)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+
+AddDefaultCharset UTF-8
+AddType application/javascript .js .mjs
+AddType image/svg+xml .svg
+AddType application/manifest+json .webmanifest

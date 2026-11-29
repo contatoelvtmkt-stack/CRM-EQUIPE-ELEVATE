@@ -74,3 +74,21 @@ select cron.schedule(
        body := '{"tick": true}'::jsonb
      ) $$
 );
+
+-- Conta Azul: leva o que mudou no CRM e traz o que mudou na Conta Azul (a cada 5 minutos)
+do $$
+begin
+  perform cron.unschedule('conta-azul');
+exception when others then null;
+end $$;
+
+select cron.schedule(
+  'conta-azul',
+  '*/5 * * * *',
+  $$ select net.http_post(
+       url := 'https://yzpxyiisadexrwplcljp.supabase.co/functions/v1/contaazul',
+       headers := '{"Content-Type": "application/json"}'::jsonb,
+       body := '{"tick": true}'::jsonb,
+       timeout_milliseconds := 120000
+     ) $$
+);

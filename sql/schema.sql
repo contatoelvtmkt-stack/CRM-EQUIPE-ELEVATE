@@ -1422,3 +1422,96 @@ begin
     end if;
   end if;
 end $$;
+
+-- ---------- Conta Azul (sincronização nos dois sentidos) ----------------------
+-- Uma conexão da agência (o administrador conecta uma vez). A função "contaazul" leva o que muda no CRM
+-- para a Conta Azul e traz o que muda na Conta Azul para o CRM (a cada 5 minutos e no botão Sincronizar).
+create table if not exists public.contaazul_conn (
+  id            int primary key default 1 check (id = 1),
+  access_token  text,
+  refresh_token text not null,
+  expires_at    timestamptz,
+  company       text,
+  connected_by  uuid references public.profiles(id) on delete set null,
+  connected_at  timestamptz not null default now(),
+  config        jsonb not null default '{}',
+  sync_lock     timestamptz,
+  last_sync_at  timestamptz,
+  last_full_at  timestamptz,
+  last_error    text,
+  last_result   jsonb
+);
+alter table public.contaazul_conn enable row level security;
+revoke all on public.contaazul_conn from anon, authenticated;
+
+alter table public.finance_entries drop constraint if exists finance_entries_source_check;
+alter table public.finance_entries add constraint finance_entries_source_check check (source in ('plano','avulso','manual','contaazul'));
+alter table public.finance_entries add column if not exists ca_parcela_id text;
+alter table public.finance_entries add column if not exists ca_evento_id  text;
+alter table public.finance_entries add column if not exists ca_synced_at  timestamptz;
+alter table public.finance_entries add column if not exists ca_dirty      boolean not null default false;
+alter table public.finance_entries add column if not exists ca_error      text;
+alter table public.finance_entries add column if not exists ca_party      text;
+create unique index if not exists finance_ca_parcela on public.finance_entries (ca_parcela_id) where ca_parcela_id is not null;
+create index if not exists finance_ca_dirty on public.finance_entries (ca_dirty) where ca_dirty;
+
+alter table public.clients add column if not exists ca_id        text;
+alter table public.clients add column if not exists ca_synced_at timestamptz;
+alter table public.clients add column if not exists ca_dirty     boolean not null default false;
+alter table public.clients add column if not exists ca_error     text;
+alter table public.clients add column if not exists document     text;
+alter table public.clients add column if not exists email        text;
+alter table public.clients add column if not exists phone        text;
+create unique index if not exists clients_ca_id on public.clients (ca_id) where ca_id is not null;
+
+-- O que a equipe muda no CRM fica marcado para ir à Conta Azul. O que a sincronização grava
+-- (ela sempre atualiza ca_synced_at) não é marcado, para não virar um vai-e-volta.
+create or replace function public.ca_mark_entry() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.ca_synced_at is null then new.ca_dirty := true; end if;
+  elsif new.ca_synced_at is not distinct from old.ca_synced_at
+        and (new.kind, new.client_id, new.description, new.category, new.amount, new.due_date, new.paid_at, new.status, new.notes)
+            is distinct from (old.kind, old.client_id, old.description, old.category, old.amount, old.due_date, old.paid_at, old.status, old.notes) then
+    new.ca_dirty := true;
+  end if;
+  return new;
+end $$;
+drop trigger if exists ca_mark_entry on public.finance_entries;
+create trigger ca_mark_entry before insert or update on public.finance_entries for each row execute function public.ca_mark_entry();
+
+create or replace function public.ca_mark_client() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.ca_synced_at is null then new.ca_dirty := true; end if;
+  elsif new.ca_synced_at is not distinct from old.ca_synced_at
+        and (new.name, new.active, new.removed_at, new.document, new.email, new.phone)
+            is distinct from (old.name, old.active, old.removed_at, old.document, old.email, old.phone) then
+    new.ca_dirty := true;
+  end if;
+  return new;
+end $$;
+drop trigger if exists ca_mark_client on public.clients;
+create trigger ca_mark_client before insert or update on public.clients for each row execute function public.ca_mark_client();
+
+-- A API da Conta Azul não exclui lançamentos: quem já está lá é excluído na Conta Azul (some do CRM sozinho).
+create or replace function public.ca_block_delete() returns trigger language plpgsql as $$
+begin
+  if old.ca_parcela_id is not null and auth.uid() is not null and exists (select 1 from public.contaazul_conn where id = 1) then
+    raise exception 'Este lançamento está na Conta Azul. Exclua por lá (ou marque como Cancelado aqui): ele some do CRM na próxima sincronização.';
+  end if;
+  return old;
+end $$;
+drop trigger if exists ca_block_delete on public.finance_entries;
+create trigger ca_block_delete before delete on public.finance_entries for each row execute function public.ca_block_delete();
+
+create or replace function public.contaazul_status() returns json
+language sql stable security definer set search_path = public as $$
+  select case when not public.is_admin() then json_build_object('connected', false)
+    else coalesce((select json_build_object('connected', true, 'company', company, 'connected_at', connected_at, 'config', config,
+      'last_sync_at', last_sync_at, 'last_full_at', last_full_at, 'last_error', last_error, 'last_result', last_result,
+      'pending', (select count(*) from public.finance_entries where ca_dirty) + (select count(*) from public.clients where ca_dirty and removed_at is null),
+      'errors', (select count(*) from public.finance_entries where ca_error is not null) + (select count(*) from public.clients where ca_error is not null))
+      from public.contaazul_conn where id = 1), json_build_object('connected', false)) end
+$$;
+grant execute on function public.contaazul_status() to authenticated;

@@ -1444,3 +1444,16 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 .sd-item .input { height: 40px; font-size: 14px; flex: 1; }
 .sd-n { width: 22px; text-align: center; font-size: 12px; color: var(--muted); flex: none; }
 .rk-filter { display: grid; gap: 8px; margin: 8px 0 14px; } .rk-filter .seg button { height: 38px; font-size: 13px; }
+
+/* ---------- Conta Azul ---------- */
+.ca-card { margin-bottom: 12px; padding: 18px 20px; }
+.ca-card > p.muted { font-size: 14px; line-height: 1.5; }
+.ca-card h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 500; margin-bottom: 8px; }
+.ca-card h3 svg, .ca-on svg { border-radius: 50%; flex: none; }
+.ca-list { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
+.ca-list li + li { margin-top: 6px; }
+.ca-list b { color: var(--white); }
+.ca-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ca-on { display: inline-flex; vertical-align: -3px; margin-left: 4px; }
+.ca-on svg { width: 14px; height: 14px; }
+.ca-warn { color: var(--red-hi); cursor: help; margin-left: 4px; }

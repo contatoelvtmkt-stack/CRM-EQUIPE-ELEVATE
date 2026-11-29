@@ -145,6 +145,18 @@ function supabaseApi() {
       if (data?.error) throw new Error(data.error);
       return data;
     },
+    async caStatus() { const r = await sb.rpc('contaazul_status'); return r.error ? { connected: false, error: r.error.message } : r.data; },
+    async contaazul(body) {
+      const { data, error } = await sb.functions.invoke('contaazul', { body });
+      if (error) {
+        let msg = error.message;
+        try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch { /* */ }
+        if (/Failed to send|FunctionsFetchError|not found/i.test(msg)) msg = 'A função "contaazul" ainda não foi publicada no Supabase.';
+        throw new Error(msg);
+      }
+      if (data?.error) throw new Error(data.error);
+      return data;
+    },
     async googleStatus() { const r = await sb.rpc('google_status'); return r.error ? { connected: false, error: r.error.message } : r.data; },
     async google(body) {
       const { data, error } = await sb.functions.invoke('google-auth', { body });
@@ -619,6 +631,14 @@ function demoApi() {
       const caps = ['Reels do lançamento: comente EBOOK e receba grátis', 'Bastidores do fim de semana', 'Promoção de feriado', 'Conheça nossas suítes', 'Café da manhã com vista', 'Depoimento de hóspede', 'Roteiro: 5 praias', 'Pôr do sol'];
       const imgs = ['assets/img/og-elevate.jpg', 'assets/img/bg-branco.jpg', 'assets/img/icon-512.png'];
       return wait({ media: caps.map((c, i) => ({ id: 'M' + (i + 1), caption: c, media_type: i % 3 === 0 ? 'VIDEO' : i % 3 === 1 ? 'CAROUSEL_ALBUM' : 'IMAGE', thumbnail_url: imgs[i % 3], media_url: imgs[i % 3], permalink: 'https://www.instagram.com/', timestamp: new Date(Date.now() - i * 2.5 * 864e5).toISOString(), comments_count: 40 - i * 4 })), after: null });
+    },
+    async caStatus() { const on = sessionStorage.getItem('demo-ca') === '1'; return wait(on ? { connected: true, company: 'Elevate Marketing Ltda', connected_at: new Date(Date.now() - 864e5).toISOString(), config: JSON.parse(sessionStorage.getItem('demo-ca-cfg') || '{}'), last_sync_at: new Date().toISOString(), last_result: { clients_sent: 1, entries_sent: 3, created: 2, updated: 5, removed: 0, errors: 0 }, pending: 0, errors: 0 } : { connected: false }); },
+    async contaazul(body) {
+      if (body.action === 'start') { sessionStorage.setItem('demo-ca', '1'); return { url: body.return_to + (body.return_to.includes('?') ? '&' : '?') + 'contaazul=ok' }; }
+      if (body.action === 'disconnect') { sessionStorage.removeItem('demo-ca'); return { ok: true }; }
+      if (body.action === 'options') return wait({ contas: [{ id: 'a1', nome: 'Conta corrente Itaú', padrao: true }, { id: 'a2', nome: 'Caixinha', padrao: false }], receitas: [{ id: 'r1', nome: 'Serviços de marketing' }, { id: 'r2', nome: 'Tráfego pago' }], custos: [{ id: 'd1', nome: 'Softwares' }, { id: 'd2', nome: 'Freelancers' }] });
+      if (body.action === 'config') { sessionStorage.setItem('demo-ca-cfg', JSON.stringify(body.config)); return wait({ ok: true }); }
+      return wait({ ok: true, full: !!body.full, clients_sent: 0, entries_sent: 1, created: 0, updated: 2, removed: 0, errors: 0 });
     },
     async googleStatus() { return wait({ connected: sessionStorage.getItem('demo-google') === '1', email: 'agencia@elevate.com' }); },
     async google(body) {

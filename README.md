@@ -83,3 +83,16 @@ Abra o site com `?demo` no fim do endereço (ex.: `index.html?demo`) para navega
 ## Publicar
 
 GitHub → *Settings → Pages* → *Deploy from a branch* → escolha a branch e a pasta `/ (root)`.
+
+
+## Hospedagem na Hostinger
+
+O site é estático (HTML/CSS/JS). Na Hostinger, o `.htaccess` e o `og.php` fazem o que o `vercel.json` e o `api/og.js` faziam na Vercel
+(prévia dos links de aprovação/relatório no WhatsApp, `noindex` nos links de cliente e https obrigatório).
+Depois de trocar o endereço, coloque o novo domínio no secret `APP_ORIGINS` do Supabase (ex.: `https://crm.seudominio.com.br`).
+
+## Conta Azul
+
+A função `supabase/functions/contaazul` sincroniza Financeiro e Clientes nos dois sentidos (a cada 5 minutos pelo `sql/cron.sql`).
+Secrets: `CONTAAZUL_CLIENT_ID` e `CONTAAZUL_CLIENT_SECRET`. Endereço de redirecionamento do app na Conta Azul:
+`https://yzpxyiisadexrwplcljp.supabase.co/functions/v1/contaazul`.

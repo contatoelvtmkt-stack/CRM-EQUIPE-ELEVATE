@@ -1,6 +1,7 @@
 // Clientes (editar/remover), Saldos de anúncios, Financeiro e Metas
 import { api, todayBR, addDays, dominantColor } from './api.js';
 import { I, state, isManager, hasPerm, $, esc, toast, openSheet, busy, emptyBox, ago, countUp, clientColor } from './ui.js';
+import { contaAzul, finContaAzul, CA_LOGO } from './contaazul.js';
 
 const view = () => $('#view');
 const isAdmin = () => state.me?.role === 'admin';
@@ -56,6 +57,11 @@ export async function clientSheet(c, onDone, openLinks) {
         <div class="color-row"><input type="color" id="cl-color" value="${clientColor(c) || '#cc0000'}">
           <button type="button" class="btn btn-ghost btn-sm" id="cl-auto">${c.logo_url ? 'Usar cor da foto' : 'Cor automática'}</button>
           <span class="muted" id="cl-cinfo" style="font-size:12px">${c.color ? '' : 'automática'}</span></div></div>
+      <div class="row2">
+        <div class="field"><label for="cl-doc">CNPJ ou CPF</label><input class="input" id="cl-doc" inputmode="numeric" maxlength="20" value="${esc(c.document || '')}" placeholder="00.000.000/0000-00"></div>
+        <div class="field"><label for="cl-phone">Telefone</label><input class="input" id="cl-phone" type="tel" maxlength="20" value="${esc(c.phone || '')}" placeholder="(00) 00000-0000"></div>
+      </div>
+      <div class="field"><label for="cl-email">E-mail financeiro</label><input class="input" id="cl-email" type="email" maxlength="120" value="${esc(c.email || '')}" placeholder="financeiro@cliente.com.br"></div>
       <div class="field"><label for="cl-drive-url">Link da pasta no Google Drive</label><input class="input" id="cl-drive-url" type="url" value="${esc(c.drive_folder_url || '')}" placeholder="https://drive.google.com/drive/folders/…"></div>
       <div class="field"><label for="cl-notes">Observações</label><textarea class="input" id="cl-notes" rows="3" maxlength="2000" placeholder="Contatos, preferências, combinados…">${esc(c.notes || '')}</textarea></div>
       ${isAdmin() ? `
@@ -113,7 +119,10 @@ export async function clientSheet(c, onDone, openLinks) {
         try {
           const drive = $('#cl-drive-url', root).value.trim();
           if (drive && !/^https:\/\/(drive|docs)\.google\.com\//.test(drive)) { toast('O link da pasta precisa ser do Google Drive.'); return; }
-          await api.updateClient(c.id, { name, notes: $('#cl-notes', root).value.trim(), color, drive_folder_url: drive || null });
+          const doc = $('#cl-doc', root).value.replace(/\D/g, '');
+          if (doc && doc.length !== 11 && doc.length !== 14) { toast('O CNPJ tem 14 números e o CPF tem 11.'); return; }
+          await api.updateClient(c.id, { name, notes: $('#cl-notes', root).value.trim(), color, drive_folder_url: drive || null,
+            document: doc || null, phone: $('#cl-phone', root).value.trim() || null, email: $('#cl-email', root).value.trim() || null });
           if (isAdmin()) {
             const val = Number(($('#cl-pv', root)?.value || '0').replace(/\./g, '').replace(',', '.')) || 0;
             await api.savePlan(c.id, {
@@ -121,7 +130,7 @@ export async function clientSheet(c, onDone, openLinks) {
               billing_day: Math.min(31, Math.max(1, Number($('#cl-bd', root).value) || 10)), start_date: $('#cl-sd', root)?.value || todayBR()
             });
           }
-          toast('Cliente atualizado.'); done();
+          toast('Cliente atualizado.'); contaAzul.kick(); done();
         } catch (er) { $('#cl-err', root).textContent = er.message; }
       });
     };
@@ -312,13 +321,18 @@ const CATS = { receita: ['Serviço avulso', 'Plano recorrente', 'Produção de c
 
 export async function viewFinanceiro(tab = state.finTab || 'geral') {
   if (!isAdmin()) { view().innerHTML = emptyBox('Somente o administrador acessa o financeiro.'); return; }
+  if (contaAzul.returnParam()) tab = 'ca';
   state.finTab = tab;
   await api.financeSync().catch(() => {});
+  await contaAzul.load();
+  // traz o que mudou na Conta Azul ao abrir o Financeiro (se a última sincronização tiver mais de 2 minutos)
+  if (contaAzul.connected() && tab !== 'ca' && (!contaAzul.status.last_sync_at || Date.now() - new Date(contaAzul.status.last_sync_at) > 120e3))
+    contaAzul.kick((r) => { if (state.finTab === tab && r && (r.created || r.updated || r.removed)) viewFinanceiro(tab); });
   view().innerHTML = `
     <header class="top rise"><div class="hello"><small>Controle da Elevate · só administrador</small><h1>Financeiro</h1></div>
       <button class="icon-btn" id="fin-add" aria-label="Novo lançamento">${I.plus}</button></header>
     <div class="page">
-      <div class="tabs rise" id="fin-tabs">${[['geral', 'Visão geral'], ['clientes', 'Clientes'], ['lanc', 'Lançamentos'], ['metas', 'Metas']].map(([k, l]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="tabs rise" id="fin-tabs">${[['geral', 'Visão geral'], ['clientes', 'Clientes'], ['lanc', 'Lançamentos'], ['metas', 'Metas'], ['ca', 'Conta Azul']].map(([k, l]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="fin-body"></div>
     </div>`;
   $('#fin-tabs').onclick = (e) => { const b = e.target.closest('[data-t]'); if (b) viewFinanceiro(b.dataset.t); };
@@ -327,6 +341,7 @@ export async function viewFinanceiro(tab = state.finTab || 'geral') {
   if (tab === 'geral') await finGeral(body);
   else if (tab === 'clientes') await finClientes(body);
   else if (tab === 'lanc') await finLanc(body);
+  else if (tab === 'ca') await finContaAzul(body, () => viewFinanceiro('ca'));
   else await finMetas(body);
   countUp(view());
 }
@@ -386,7 +401,7 @@ function entryRow(e, names) {
   const late = e.status === 'pendente' && e.due_date < todayBR();
   return `<div class="fe card ${e.kind}" data-e="${e.id}">
     <span class="fe-i">${e.kind === 'receita' ? '+' : '−'}</span>
-    <span class="info"><b>${esc(e.description || e.category)}</b><small>${esc(e.category)}${e.client_id && names[e.client_id] && !e.description?.includes(names[e.client_id]) ? ' · ' + esc(names[e.client_id]) : ''} · ${e.status === 'pago' ? 'pago em ' + fmtD(e.paid_at) : (late ? '<span class="red">venceu ' + fmtD(e.due_date) + '</span>' : 'vence ' + fmtD(e.due_date))}${e.status === 'cancelado' ? ' · cancelado' : ''}</small></span>
+    <span class="info"><b>${esc(e.description || e.category)}${e.ca_error ? ` <span class="ca-warn" title="Conta Azul: ${esc(e.ca_error)}">⚠</span>` : e.ca_parcela_id ? ` <span class="ca-on" title="Sincronizado com a Conta Azul">${CA_LOGO}</span>` : ''}</b><small>${esc(e.category)}${e.ca_party && !e.client_id ? ' · ' + esc(e.ca_party) : ''}${e.client_id && names[e.client_id] && !e.description?.includes(names[e.client_id]) ? ' · ' + esc(names[e.client_id]) : ''} · ${e.status === 'pago' ? 'pago em ' + fmtD(e.paid_at) : (late ? '<span class="red">venceu ' + fmtD(e.due_date) + '</span>' : 'vence ' + fmtD(e.due_date))}${e.status === 'cancelado' ? ' · cancelado' : ''}</small></span>
     <span class="fe-v ${e.kind === 'custo' ? 'red' : ''}">${e.kind === 'custo' ? '−' : ''}${brl(e.amount)}</span>
     ${e.status === 'pendente' ? `<button class="btn btn-white btn-sm" data-pay="${e.id}">Pago</button>` : `<span class="tag ${e.status === 'pago' ? 'solid' : ''}">${e.status === 'pago' ? 'Pago' : 'Cancelado'}</span>`}
   </div>`;
@@ -394,7 +409,7 @@ function entryRow(e, names) {
 function bindEntryList(root, list, refresh) {
   root.onclick = async (ev) => {
     const pay = ev.target.closest('[data-pay]');
-    if (pay) { ev.stopPropagation(); await api.updateEntry(pay.dataset.pay, { status: 'pago', paid_at: todayBR() }); toast('Marcado como pago.'); return refresh(); }
+    if (pay) { ev.stopPropagation(); await api.updateEntry(pay.dataset.pay, { status: 'pago', paid_at: todayBR() }); toast('Marcado como pago.'); contaAzul.kick(); return refresh(); }
     const row = ev.target.closest('[data-e]');
     if (row) entrySheet(list.find((x) => x.id === row.dataset.e), refresh);
   };
@@ -501,6 +516,7 @@ async function entrySheet(e, onDone) {
       <div class="field"><label>Situação</label><div class="seg" id="e-s">${[['pendente', kind === 'custo' ? 'A pagar' : 'A receber'], ['pago', 'Pago'], ['cancelado', 'Cancelado']].map(([k, l]) => `<button type="button" data-v="${k}" class="${x.status === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       <div class="field ${x.status === 'pago' ? '' : 'hidden'}" id="e-pw"><label for="e-p">Pago em</label><input class="input" type="date" id="e-p" value="${x.paid_at || todayBR()}"></div>
       <div class="field"><label for="e-n">Observação</label><textarea class="input" id="e-n" rows="2" maxlength="1000">${esc(x.notes || '')}</textarea></div>
+      ${x.ca_error ? `<p class="g-info err" style="margin:0 0 12px">Conta Azul: ${esc(x.ca_error)}</p>` : x.ca_parcela_id ? `<p class="g-info ok" style="margin:0 0 12px">${CA_LOGO} Sincronizado com a Conta Azul${x.ca_party ? ` · ${esc(x.ca_party)}` : ''}.</p>` : ''}
       <div class="err" id="e-err"></div>
       <div class="actions"><button class="btn btn-red" type="submit">Salvar ${I.arrow}</button>${editing ? '<button class="btn btn-ghost" type="button" id="e-del" style="color:var(--red-hi)">Excluir lançamento</button>' : ''}</div>
     </form>`,
@@ -521,11 +537,15 @@ async function entrySheet(e, onDone) {
         amount, due_date: $('#e-due', root).value || todayBR(), status, paid_at: status === 'pago' ? ($('#e-p', root).value || todayBR()) : null, notes: $('#e-n', root).value.trim()
       };
       if (!editing) row.source = x.source === 'plano' ? 'manual' : (kind === 'receita' && row.client_id ? 'avulso' : x.source || 'manual');
-      try { if (editing) await api.updateEntry(x.id, row); else await api.addEntry(row); close(); toast('Lançamento salvo.'); onDone(); }
+      try { if (editing) await api.updateEntry(x.id, row); else await api.addEntry(row); close(); toast(contaAzul.connected() ? 'Lançamento salvo. Enviando para a Conta Azul…' : 'Lançamento salvo.'); contaAzul.kick(); onDone(); }
       catch (er) { $('#e-err', root).textContent = er.message; }
     };
     const del = $('#e-del', root);
-    if (del) del.onclick = async () => { if (!confirm('Excluir este lançamento?')) return; await api.deleteEntry(x.id); close(); toast('Lançamento excluído.'); onDone(); };
+    if (del) del.onclick = async () => {
+      if (x.ca_parcela_id && contaAzul.connected()) return toast('Este lançamento está na Conta Azul: exclua por lá (ou marque Cancelado aqui). Ele some do CRM na próxima sincronização.');
+      if (!confirm('Excluir este lançamento?')) return;
+      try { await api.deleteEntry(x.id); close(); toast('Lançamento excluído.'); onDone(); } catch (er) { $('#e-err', root).textContent = er.message; }
+    };
   });
 }
 

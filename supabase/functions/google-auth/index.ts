@@ -20,7 +20,10 @@ const CSECRET = clean(Deno.env.get('GOOGLE_CLIENT_SECRET'));
 const REDIRECT = `${URL_}/functions/v1/google-auth`;
 const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/drive.file'];
 // só volta para endereços do próprio CRM
-const ALLOWED = [/^https:\/\/crm-equipe-elevate\.vercel\.app\//, /^https:\/\/[a-z0-9-]+\.github\.io\//, /^https:\/\/[a-z0-9-]+-[a-z0-9-]+\.vercel\.app\//, /^http:\/\/localhost(:\d+)?\//];
+// endereços extras do CRM (ex.: domínio na Hostinger) no secret APP_ORIGINS, separados por vírgula
+const ORIGINS = clean(Deno.env.get('APP_ORIGINS')).split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
+const ALLOWED = [/^https:\/\/crm-equipe-elevate\.vercel\.app\//, /^https:\/\/[a-z0-9-]+\.github\.io\//, /^https:\/\/[a-z0-9-]+-[a-z0-9-]+\.vercel\.app\//, /^http:\/\/localhost(:\d+)?\//,
+  ...ORIGINS.map((o) => new RegExp('^' + o.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\/|$)'))];
 
 const cors = {
   'Access-Control-Allow-Origin': '*',

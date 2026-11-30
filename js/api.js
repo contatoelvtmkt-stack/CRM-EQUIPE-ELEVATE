@@ -89,7 +89,20 @@ function supabaseApi() {
   return {
     demo: false,
     async session() { return (await sb.auth.getSession()).data.session; },
-    onAuth(cb) { sb.auth.onAuthStateChange((_e, s) => { uid = s?.user?.id || null; cb(s); }); },
+    onAuth(cb) { sb.auth.onAuthStateChange((e, s) => { uid = s?.user?.id || null; cb(s, e); }); },
+    async resetPassword(email) {
+      const back = `${location.origin}${location.pathname}?reset=1`;
+      ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: back }));
+    },
+    async updatePassword(password) {
+      const { error } = await sb.auth.updateUser({ password });
+      if (error) throw new Error(/same|different/i.test(error.message) ? 'A nova senha precisa ser diferente da atual.' : /weak|short|least/i.test(error.message) ? 'Senha fraca: use pelo menos 8 caracteres, com letras e números.' : error.message);
+    },
+    async checkPassword(password) {
+      const email = (await sb.auth.getUser()).data.user?.email;
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw new Error('A senha atual não confere.');
+    },
     async signIn(email, password) { ok(await sb.auth.signInWithPassword({ email, password })); uid = null; },
     async signOut() { await sb.auth.signOut(); },
     async me() { return ok(await sb.from('profiles').select('*').eq('id', await getUid()).single()); },
@@ -574,6 +587,7 @@ function demoApi() {
       logged = true; store('demo-user', me.id); authCb({ user: { id: me.id } });
     },
     async signOut() { logged = false; store('demo-user'); authCb(null); },
+    async resetPassword() { await wait(); }, async updatePassword() { await wait(); }, async checkPassword() { await wait(); },
     async me() { return wait(me); },
     async rollover() {},
     async profiles() { return wait(people.filter((p) => p.role !== 'pendente' && p.active && !p.removed_at)); },

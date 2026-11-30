@@ -826,6 +826,8 @@ export async function viewPerfil() {
         <div><b class="${s.late ? 'red' : ''}" data-count="${s.late}">0</b><small>Atrasos 30d</small></div>
       </div>
       <div id="push-slot" style="margin-top:12px"></div>
+      <section class="card push-card rise" style="margin-top:12px"><h3>🔒 Senha</h3><p class="muted">Troque a senha que você usa para entrar no CRM.</p>
+        <div class="push-acts"><button class="btn btn-white btn-sm" id="pw-change">Alterar senha</button></div></section>
       <div class="section-title"><h2>Foto de perfil</h2><span>da galeria ou da câmera</span></div>
       <div class="photo-row card rise" style="--i:2">
         ${me.photo_url ? `<img src="${esc(me.photo_url)}" alt="Sua foto">` : `<span class="ph">${I.camera}</span>`}
@@ -845,6 +847,26 @@ export async function viewPerfil() {
         <button class="card" id="out">${I.out}<span>Sair</span></button>
       </div>
     </div>`;
+  $('#pw-change').onclick = () => openSheet(`
+    <div class="sheet-head"><h2>Alterar senha</h2><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
+    <form id="pw-f" novalidate>
+      <div class="field"><label for="pw0">Senha atual</label><input class="input" id="pw0" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="pw1">Senha nova</label><input class="input" id="pw1" type="password" autocomplete="new-password" required><small class="muted">Pelo menos 8 caracteres, com letras e números.</small></div>
+      <div class="field"><label for="pw2">Repita a senha nova</label><input class="input" id="pw2" type="password" autocomplete="new-password" required></div>
+      <div class="err" id="pw-err"></div>
+      <div class="actions"><button class="btn btn-red" type="submit">Salvar senha nova ${I.arrow}</button></div>
+    </form>`, (root, close) => {
+    $('#pw-f', root).onsubmit = (e) => {
+      e.preventDefault();
+      const cur = $('#pw0', root).value, a = $('#pw1', root).value, b = $('#pw2', root).value;
+      const bad = !cur ? 'Digite a senha atual.' : a.length < 8 ? 'A senha nova precisa ter pelo menos 8 caracteres.' : (!/[A-Za-z]/.test(a) || !/\d/.test(a)) ? 'Use letras e números na senha nova.' : a !== b ? 'As duas senhas novas não são iguais.' : a === cur ? 'A senha nova precisa ser diferente da atual.' : '';
+      if (bad) return ($('#pw-err', root).textContent = bad);
+      busy(e.submitter || e.target.querySelector('[type=submit]'), async () => {
+        try { await api.checkPassword(cur); await api.updatePassword(a); close(); toast('Senha alterada!'); }
+        catch (er) { $('#pw-err', root).textContent = er.message; }
+      });
+    };
+  });
   const fillPush = async () => { const el = $('#push-slot'); if (!el) return; el.innerHTML = await pushCard(); bindPushCard(el, fillPush); };
   fillPush();
   const upload = async (e) => {

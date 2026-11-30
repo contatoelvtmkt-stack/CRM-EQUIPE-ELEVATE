@@ -1489,3 +1489,5 @@ body::after {
 .meet-pop p { color: var(--muted); font-size: 13.5px; margin: 4px 0 12px; line-height: 1.45; }
 .meet-pop .two { display: flex; flex-wrap: wrap; gap: 8px; }
 .meet-pop .btn svg { width: 16px; height: 16px; }
+.login .forgot { display: block; margin: 14px auto 0; background: none; border: 0; color: var(--muted); font-size: 13.5px; text-decoration: underline; cursor: pointer; }
+.login .forgot:hover { color: var(--white); }

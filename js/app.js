@@ -25,9 +25,14 @@ const store = {
 async function start() {
   state.render = render;
   render.badges = () => loadLowBalances().then(updateBadges);
-  api.onAuth((s) => { if (!s) { state.me = null; renderLogin(); } });
+  const RESET = new URLSearchParams(location.search).has('reset') || /type=recovery/.test(location.hash);
+  api.onAuth((s, ev) => {
+    if (ev === 'PASSWORD_RECOVERY') { renderNewPassword(); return; }
+    if (!s && !RESET) { state.me = null; renderLogin(); }
+  });
   const s = await api.session();
-  if (s) await enter(); else renderLogin();
+  if (RESET) { if (s) renderNewPassword(); else renderLogin('Este link de redefinição expirou ou já foi usado. Peça um novo em "Esqueci minha senha".'); }
+  else if (s) await enter(); else renderLogin();
   registerSW();
   setInterval(maybeJeremias, 30_000);
   setInterval(async () => {
@@ -91,6 +96,7 @@ function renderLogin(err = '') {
         <div class="field"><label for="pass">Senha</label><div class="pass-wrap"><input class="input" id="pass" type="password" autocomplete="current-password" required><button type="button" class="pass-eye" id="pass-eye" aria-label="Mostrar senha" aria-pressed="false">${EYE}</button></div></div>
         <div class="err" id="login-err">${esc(err)}</div>
         <button class="btn btn-red" type="submit">Entrar ${I.arrow}</button>
+        <button type="button" class="linkish forgot" id="forgot">Esqueci minha senha</button>
         ${api.demo ? '<p class="muted" style="font-size:12px;margin-top:14px;text-align:center;line-height:1.5">Modo demonstração: qualquer senha.<br>admin@ · gestora@ · designer@ · social@ · trafego@elevate.com</p>' : ''}
       </form>
     </div></div>`;
@@ -100,13 +106,81 @@ function renderLogin(err = '') {
     b.innerHTML = show ? EYE_OFF : EYE; b.setAttribute('aria-pressed', String(show));
     b.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha'); inp.focus();
   };
+  $('#forgot').onclick = () => renderForgot($('#email').value.trim());
   $('#login-form').onsubmit = (e) => {
     e.preventDefault();
-    busy(e.target.querySelector('button'), async () => {
+    busy(e.target.querySelector('button[type=submit]'), async () => {
       try { await api.signIn($('#email').value.trim(), $('#pass').value); await enter(); }
       catch (er) { $('#login-err').textContent = er.message; }
     });
   };
+}
+
+// "Esqueci minha senha": manda um link por e-mail
+function renderForgot(email = '') {
+  $('#app').innerHTML = `
+    <div class="login"><div class="login-box">
+      <img class="logo" src="assets/img/logo.svg" alt="Elevate">
+      <h1>Esqueceu a senha<span class="red">?</span></h1>
+      <p class="sub">Digite o e-mail da sua conta. Vamos enviar um link para você criar uma senha nova.</p>
+      <form id="fg-form" novalidate>
+        <div class="field"><label for="fg-email">E-mail</label><input class="input" id="fg-email" type="email" autocomplete="username" required value="${esc(email)}"></div>
+        <div class="err" id="fg-err"></div>
+        <button class="btn btn-red" type="submit">Enviar link ${I.arrow}</button>
+        <button type="button" class="linkish forgot" id="fg-back">Voltar para o login</button>
+      </form>
+    </div></div>`;
+  $('#fg-back').onclick = () => renderLogin();
+  $('#fg-form').onsubmit = (e) => {
+    e.preventDefault();
+    const em = $('#fg-email').value.trim();
+    if (!/^\S+@\S+\.\S+$/.test(em)) return ($('#fg-err').textContent = 'Digite um e-mail válido.');
+    busy(e.target.querySelector('button[type=submit]'), async () => {
+      try {
+        await api.resetPassword(em);
+        $('.login-box').innerHTML = `<img class="logo" src="assets/img/logo.svg" alt="Elevate"><h1>Confira seu e-mail<span class="red">.</span></h1>
+          <p class="sub">Se existir uma conta com <b>${esc(em)}</b>, enviamos um link para criar uma senha nova. Ele vale por 1 hora. Olhe também a caixa de spam.</p>
+          <button class="btn btn-ghost" id="fg-ok">Voltar para o login</button>`;
+        $('#fg-ok').onclick = () => renderLogin();
+      } catch (er) { $('#fg-err').textContent = /rate|seconds|many/i.test(er.message) ? 'Aguarde um minuto antes de pedir outro link.' : er.message; }
+    });
+  };
+}
+
+// chegou pelo link do e-mail: cria a senha nova
+function renderNewPassword() {
+  $('#app').className = 'app';
+  $('#app').innerHTML = `
+    <div class="login"><div class="login-box">
+      <img class="logo" src="assets/img/logo.svg" alt="Elevate">
+      <h1>Crie sua senha nova<span class="red">.</span></h1>
+      <p class="sub">Use pelo menos 8 caracteres, com letras e números.</p>
+      <form id="np-form" novalidate>
+        <div class="field"><label for="np1">Senha nova</label><input class="input" id="np1" type="password" autocomplete="new-password" required></div>
+        <div class="field"><label for="np2">Repita a senha nova</label><input class="input" id="np2" type="password" autocomplete="new-password" required></div>
+        <div class="err" id="np-err"></div>
+        <button class="btn btn-red" type="submit">Salvar e entrar ${I.arrow}</button>
+      </form>
+    </div></div>`;
+  $('#np-form').onsubmit = (e) => {
+    e.preventDefault();
+    const a = $('#np1').value, b = $('#np2').value;
+    const bad = passwordProblem(a, b); if (bad) return ($('#np-err').textContent = bad);
+    busy(e.target.querySelector('button'), async () => {
+      try {
+        await api.updatePassword(a);
+        history.replaceState(null, '', location.pathname);
+        toast('Senha alterada! Bem-vindo de volta.');
+        await enter();
+      } catch (er) { $('#np-err').textContent = er.message; }
+    });
+  };
+}
+export function passwordProblem(a, b) {
+  if (a.length < 8) return 'A senha precisa ter pelo menos 8 caracteres.';
+  if (!/[A-Za-z]/.test(a) || !/\d/.test(a)) return 'Use letras e números na senha.';
+  if (a !== b) return 'As duas senhas não são iguais.';
+  return '';
 }
 
 const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';

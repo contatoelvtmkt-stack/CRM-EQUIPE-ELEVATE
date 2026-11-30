@@ -65,7 +65,7 @@ async function enter() {
   await api.rollover().catch(() => {});
   [state.me, state.people, state.clients, state.settings] = await Promise.all([api.me(), api.profiles(), api.clients().catch(() => []), api.settings().catch(() => ({}))]);
   await google.load();
-  state.tab = readTab() || 'visao';
+  state.tab = new URLSearchParams(location.search).get('tab') || readTab() || 'visao';
   render();
   const jq = new URLSearchParams(location.search).get('jer');
   if (jq !== null) { const qs = new URLSearchParams(location.search); qs.delete('jer'); history.replaceState(null, '', `${location.pathname}${qs.toString() ? '?' + qs : ''}${location.hash}`); setTimeout(() => showJeremias({ slot: jq || undefined, force: true }), 1200); }
@@ -349,6 +349,26 @@ export async function showJeremias(d = {}) {
 // a notificação chegou com o CRM aberto, ou a pessoa tocou nela
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
   if (e.data?.type === 'jeremias' && state.me && feature('lembrete_jeremias') !== false) showJeremias({ slot: e.data.slot, body: e.data.body, force: e.data.open });
+  if (e.data?.type === 'reuniao' && state.me) meetingPopup(e.data);
+  if (e.data?.type === 'goto' && state.me) { state.tab = e.data.tab; render(); }
 });
+
+// aviso de reunião com o CRM aberto: pop-up com som e botão para entrar
+function meetingPopup(d) {
+  document.querySelector('.meet-pop')?.remove();
+  const el = document.createElement('div');
+  el.className = 'meet-pop card rise';
+  el.innerHTML = `<b>${esc(d.title || 'Reunião')}</b><p>${esc(d.body || '')}</p>
+    <div class="two">${d.url ? `<a class="btn btn-red btn-sm" href="${esc(d.url)}" target="_blank" rel="noopener">${I.camera} Entrar na reunião</a>` : ''}
+    <button class="btn btn-ghost btn-sm" data-m="agenda">Ver agenda</button><button class="btn btn-ghost btn-sm" data-m="x">Fechar</button></div>`;
+  document.body.appendChild(el);
+  chime();
+  el.onclick = (ev) => {
+    const b = ev.target.closest('[data-m], a'); if (!b) return;
+    if (b.dataset.m === 'agenda') { state.tab = 'agenda'; render(); }
+    el.remove();
+  };
+  setTimeout(() => el.remove(), 5 * 60e3);
+}
 
 start();

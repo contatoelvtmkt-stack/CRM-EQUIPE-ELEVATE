@@ -1543,3 +1543,11 @@ create table if not exists public.push_keys (
 );
 alter table public.push_keys enable row level security;
 revoke all on public.push_keys from anon, authenticated;
+
+-- ---------- Avisos de reunião (notificação 15 min antes e resumo do dia às 8h) ----------
+create table if not exists public.event_notifications (
+  key     text primary key,           -- ex.: crm:<id>:15 · g:<id>:15 · resumo:<data>:<pessoa>
+  sent_at timestamptz not null default now()
+);
+alter table public.event_notifications enable row level security;
+revoke all on public.event_notifications from anon, authenticated;

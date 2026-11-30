@@ -110,3 +110,21 @@ select cron.schedule(
        timeout_milliseconds := 60000
      ) $$
 );
+
+-- Avisos de reunião: 15 minutos antes (e o resumo do dia às 8h), conferido a cada 5 minutos
+do $$
+begin
+  perform cron.unschedule('avisos-reuniao');
+exception when others then null;
+end $$;
+
+select cron.schedule(
+  'avisos-reuniao',
+  '*/5 * * * *',
+  $$ select net.http_post(
+       url := 'https://yzpxyiisadexrwplcljp.supabase.co/functions/v1/jeremias-push',
+       headers := '{"Content-Type": "application/json"}'::jsonb,
+       body := '{"meetings": true}'::jsonb,
+       timeout_milliseconds := 60000
+     ) $$
+);

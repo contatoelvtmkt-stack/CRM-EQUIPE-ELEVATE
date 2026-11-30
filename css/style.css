@@ -1482,3 +1482,10 @@ body::after {
 }
 [data-theme=light] { background: #f3f3f3; }
 [data-theme=light] body::after { background: linear-gradient(rgba(243,243,243,.55), rgba(243,243,243,.55)), #f3f3f3 url('../assets/img/bg-branco.jpg') center / cover no-repeat; }
+
+/* aviso de reunião com o CRM aberto */
+.meet-pop { position: fixed; right: 16px; top: 16px; z-index: 90; width: min(360px, calc(100vw - 32px)); padding: 16px 18px; border-color: var(--red); box-shadow: 0 18px 50px rgba(0,0,0,.5), 0 0 24px var(--red-glow); }
+.meet-pop b { font-weight: 500; font-size: 15px; display: block; }
+.meet-pop p { color: var(--muted); font-size: 13.5px; margin: 4px 0 12px; line-height: 1.45; }
+.meet-pop .two { display: flex; flex-wrap: wrap; gap: 8px; }
+.meet-pop .btn svg { width: 16px; height: 16px; }

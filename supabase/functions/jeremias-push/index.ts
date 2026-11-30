@@ -5,10 +5,12 @@
 //   CRM:  POST { action: 'test' }                             → envia uma cobrança de teste para quem pediu
 //   SW:   POST { action: 'answer', u, slot, sig, answer }     → registra a resposta tocada na notificação
 //   cron: POST { tick: true }                                 → envia a cobrança da hora para todo mundo
+//   cron: POST { meetings: true }                             → avisa as reuniões 15 min antes e manda o resumo do dia às 8h
 //
 // Publicar: Supabase → Edge Functions → Deploy a new function → Via Editor → nome "jeremias-push"
 // Em "Details", desligue "Enforce JWT verification" (o cron e a notificação chamam sem login; a função confere sozinha).
-// Não precisa de secrets: as chaves do push são criadas sozinhas e ficam guardadas no banco.
+// Não precisa de secrets novos: as chaves do push são criadas sozinhas e ficam no banco.
+// Para avisar também as reuniões do Google Agenda, usa os mesmos GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET da função google-auth.
 import webpush from 'npm:web-push@3.6.7';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
@@ -91,6 +93,98 @@ const FIRST: Record<number, string> = {
   18: 'Reta final do dia! 🏁 Ficou tudo certo hoje?'
 };
 
+// envia uma notificação qualquer para uma lista de pessoas (todos os aparelhos delas)
+async function pushPeople(userIds: string[], payload: Obj) {
+  await keys();
+  const ids = [...new Set(userIds)].filter(Boolean);
+  if (!ids.length) return 0;
+  const subs: Obj[] = await db(`push_subscriptions?user_id=in.(${ids.join(',')})&select=*`);
+  let sent = 0;
+  await Promise.all(subs.map(async (s) => {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(payload), { TTL: 20 * 60, urgency: 'high' });
+      sent++;
+    } catch (e) {
+      const code = (e as Obj).statusCode;
+      if (code === 404 || code === 410) await db(`push_subscriptions?id=eq.${s.id}`, { method: 'DELETE' });
+    }
+  }));
+  return sent;
+}
+
+// ---------- reuniões ----------
+const clean = (v?: string) => (v ?? '').trim().replace(/^["']|["']$/g, '');
+const hm = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+async function googleEvents(from: string, to: string): Promise<Obj[]> {
+  const cid = clean(Deno.env.get('GOOGLE_CLIENT_ID')), cs = clean(Deno.env.get('GOOGLE_CLIENT_SECRET'));
+  if (!cid || !cs) return [];
+  const [row] = await db('google_agency?id=eq.1&select=refresh_token').catch(() => []);
+  if (!row) return [];
+  const t = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: cid, client_secret: cs, refresh_token: row.refresh_token, grant_type: 'refresh_token' }) }).then((r) => r.json()).catch(() => ({}));
+  if (!t.access_token) return [];
+  const g = (u: string) => fetch(u, { headers: { Authorization: `Bearer ${t.access_token}` } }).then((r) => r.json());
+  let cals: Obj[] = [{ id: 'primary' }];
+  try { const cl = await g('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader&maxResults=50'); const l = (cl.items ?? []).filter((c: Obj) => !/#holiday@|#contacts@|addressbook#/.test(c.id) && c.selected !== false); if (l.length) cals = l; } catch { /* só a principal */ }
+  const out: Obj[] = [];
+  for (const c of cals) {
+    const q = new URLSearchParams({ timeMin: from, timeMax: to, singleEvents: 'true', orderBy: 'startTime', maxResults: '100' });
+    const d = await g(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(c.id)}/events?${q}`).catch(() => ({}));
+    for (const e of d.items ?? []) {
+      if (e.status === 'cancelled' || !e.start?.dateTime) continue;
+      out.push({ id: `g:${e.id}`, title: e.summary || 'Reunião', starts_at: e.start.dateTime, all_day: false,
+        meet_url: e.hangoutLink || e.conferenceData?.entryPoints?.find((x: Obj) => x.entryPointType === 'video')?.uri || null,
+        emails: (e.attendees || []).map((a: Obj) => String(a.email || '').toLowerCase()).concat(String(e.organizer?.email || '').toLowerCase()) });
+    }
+  }
+  return out;
+}
+async function meetings() {
+  const now = Date.now();
+  const people: Obj[] = await db('profiles?select=id,name,email&active=eq.true&removed_at=is.null&role=neq.pendente');
+  const all = people.map((p) => p.id);
+  const byEmail = new Map(people.filter((p) => p.email).map((p) => [String(p.email).toLowerCase(), p.id]));
+  const crmTo = (e: Obj) => { const a = [...(e.attendees || [])]; if (e.created_by) a.push(e.created_by); return (e.attendees || []).length ? a : all; };
+  const gTo = (e: Obj) => { const ids = e.emails.map((m: string) => byEmail.get(m)).filter(Boolean); return ids; };
+  const already = async (key: string) => (await db(`event_notifications?key=eq.${encodeURIComponent(key)}&select=key`)).length > 0;
+  const mark = (key: string) => db('event_notifications?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates' }, body: JSON.stringify({ key }) });
+  let sent = 0;
+
+  // 1) 15 minutos antes (pega também o que foi marcado em cima da hora)
+  const from = new Date(now).toISOString(), to = new Date(now + 16 * 60e3).toISOString();
+  const crm: Obj[] = await db(`events?select=id,title,kind,starts_at,all_day,meet_url,location,attendees,created_by&all_day=is.false&starts_at=gt.${from}&starts_at=lte.${to}`);
+  const soon: Obj[] = [...crm.map((e) => ({ ...e, key: `crm:${e.id}:15`, to: crmTo(e) })), ...(await googleEvents(from, to)).map((e) => ({ ...e, key: `${e.id}:15`, to: gTo(e) }))];
+  const seenTitles = new Set<string>();
+  for (const e of soon) {
+    const dup = `${e.title}|${e.starts_at}`; // a mesma reunião no CRM e no Google: avisa uma vez
+    if (seenTitles.has(dup) || await already(e.key)) continue;
+    seenTitles.add(dup);
+    const mins = Math.max(1, Math.round((new Date(e.starts_at).getTime() - now) / 60e3));
+    sent += await pushPeople(e.to, { kind: 'reuniao', title: `📅 ${e.title}`, body: `Começa em ${mins} min · ${hm(e.starts_at)}${e.location ? ' · ' + e.location : ''}${e.meet_url ? ' · toque para entrar' : ''}`, url: e.meet_url || null, tag: e.key });
+    await mark(e.key);
+  }
+
+  // 2) resumo do dia às 8h (horário de Brasília)
+  const t = br();
+  if (t.hour === 8) {
+    const dayFrom = new Date(`${t.date}T00:00:00-03:00`).toISOString(), dayTo = new Date(`${t.date}T23:59:59-03:00`).toISOString();
+    const dayCrm: Obj[] = await db(`events?select=id,title,starts_at,all_day,attendees,created_by&starts_at=gte.${dayFrom}&starts_at=lte.${dayTo}&order=starts_at`);
+    const dayG = await googleEvents(dayFrom, dayTo);
+    const perPerson = new Map<string, string[]>();
+    const add = (ids: string[], line: string) => ids.forEach((id) => perPerson.set(id, [...(perPerson.get(id) || []), line]));
+    const seen = new Set<string>();
+    for (const e of dayCrm) { seen.add(`${e.title}|${e.starts_at}`); add(crmTo(e), `${e.all_day ? 'Dia todo' : hm(e.starts_at)} ${e.title}`); }
+    for (const e of dayG) if (!seen.has(`${e.title}|${e.starts_at}`)) add(gTo(e), `${hm(e.starts_at)} ${e.title}`);
+    for (const [id, lines] of perPerson) {
+      const key = `resumo:${t.date}:${id}`;
+      if (await already(key)) continue;
+      const first = String(people.find((p) => p.id === id)?.name || '').split(' ')[0];
+      sent += await pushPeople([id], { kind: 'reuniao', title: `☀️ Bom dia${first ? ', ' + first : ''}! Sua agenda de hoje`, body: lines.slice(0, 6).join(' · ') + (lines.length > 6 ? ` · +${lines.length - 6}` : ''), url: null, tag: key });
+      await mark(key);
+    }
+  }
+  return { sent };
+}
+
 async function sendTo(people: Obj[], slot: string, hour: number) {
   await keys();
   const ids = people.map((p) => p.id);
@@ -126,6 +220,7 @@ Deno.serve(async (req) => {
       const people = await db('profiles?select=id,name&active=eq.true&removed_at=is.null&role=neq.pendente');
       return json({ ok: true, slot: `${t.date}T${t.hour}`, ...(await sendTo(people, `${t.date}T${t.hour}`, t.hour)) });
     }
+    if (body.meetings) return json({ ok: true, ...(await meetings()) });
     if (body.action === 'public_key') return json({ key: (await keys()).vapid_public });
     if (body.action === 'answer') {
       if (!['ok', 'devagar'].includes(body.answer) || !body.u || !body.slot) return json({ error: 'Resposta inválida.' }, 400);

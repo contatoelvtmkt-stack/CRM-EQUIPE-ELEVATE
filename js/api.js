@@ -344,6 +344,14 @@ function supabaseApi() {
     },
     async deleteAttachment(id) { ok(await sb.from('task_attachments').delete().eq('id', id)); },
     async pulse(answer) { ok(await sb.from('pulses').insert({ answer })); },
+    async savePushSub(x) { ok(await sb.from('push_subscriptions').upsert({ ...x, user_id: (await sb.auth.getUser()).data.user.id }, { onConflict: 'endpoint' })); },
+    async deletePushSub(endpoint) { ok(await sb.from('push_subscriptions').delete().eq('endpoint', endpoint)); },
+    async pushTest() {
+      const { data, error } = await sb.functions.invoke('jeremias-push', { body: { action: 'test' } });
+      if (error) { let msg = error.message; try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch { /* */ } if (/Failed to send|FunctionsFetchError|not found/i.test(msg)) msg = 'A função "jeremias-push" ainda não foi publicada no Supabase.'; throw new Error(msg); }
+      if (data?.error) throw new Error(data.error);
+      return data;
+    },
     async pulses(sinceIso) { return ok(await sb.from('pulses').select('*').gte('created_at', sinceIso).order('created_at')); },
     async messages() {
       const d = ok(await sb.from('messages').select('*').order('created_at', { ascending: false }).limit(150));
@@ -797,6 +805,7 @@ function demoApi() {
     },
     async deleteAttachment(id) { attachments.splice(attachments.findIndex((a) => a.id === id), 1); },
     async pulse(answer) { pulses.push({ id: uid(), user_id: me.id, answer, created_at: new Date().toISOString() }); },
+    async savePushSub() {}, async deletePushSub() {}, async pushTest() { return { sent: 1 }; },
     async pulses(since) { return wait(pulses.filter((p) => p.created_at >= since && (isMgr() || p.user_id === me.id))); },
     async messages() { return wait(messages); },
     mediaUrl(path) { return path; },

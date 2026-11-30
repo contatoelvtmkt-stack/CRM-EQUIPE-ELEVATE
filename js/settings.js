@@ -28,7 +28,7 @@ const FEATURES = [
   ['alerta_saldo', 'Alerta de saldo baixo', 'Aviso na tela quando uma conta de anúncios fica abaixo do limite.'],
   ['ranking', 'Ranking e estrelas', 'Menu Ranking com as estrelas de cada pessoa.'],
   ['chat_midia', 'Fotos e vídeos no chat', 'Permite anexar fotos e vídeos no Chat da equipe.'],
-  ['lembrete_jeremias', 'Lembrete do Jeremias', '"Tudo certo com as demandas?" para quem não é gestão.']
+  ['lembrete_jeremias', 'Cobranças do Jeremias', 'Pergunta de hora em hora como estão as demandas (8h às 18h, seg. a sex.).']
 ];
 
 let tab = 'pessoas';
@@ -149,8 +149,7 @@ function tabRecursos() {
         <span class="sw"><input type="checkbox" data-f="${k}" ${draft.features[k] ? 'checked' : ''}><i aria-hidden="true"></i></span>
       </label>`).join('')}
       <div class="card cfg-feat rise">
-        <span class="info"><b>Frequência do lembrete do Jeremias</b><small>De quanto em quanto tempo ele pergunta como estão as demandas.</small></span>
-        <select class="input" id="cfg-min" style="width:auto">${[[60, '1 hora'], [120, '2 horas'], [180, '3 horas'], [240, '4 horas']].map(([v, l]) => `<option value="${v}" ${Number(draft.features.lembrete_min) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <span class="info"><b>Cobranças do Jeremias</b><small>De hora em hora, das 8h às 18h, de segunda a sexta, para todo o time: pop-up com som no CRM e notificação no celular para quem ativar em Perfil.</small></span>
       </div>
     </div>
     ${saveBar()}`;

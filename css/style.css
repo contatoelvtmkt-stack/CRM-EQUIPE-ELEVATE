@@ -1457,3 +1457,11 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 .ca-on { display: inline-flex; vertical-align: -3px; margin-left: 4px; }
 .ca-on svg { width: 14px; height: 14px; }
 .ca-warn { color: var(--red-hi); cursor: help; margin-left: 4px; }
+
+/* ---------- Notificações do Jeremias ---------- */
+.push-card { padding: 16px 18px; }
+.push-card h3 { font-size: 15px; font-weight: 500; margin-bottom: 6px; }
+.push-card p { font-size: 13.5px; line-height: 1.5; }
+.push-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.push-acts:empty { display: none; }
+.jer .jer-push { display: block; margin: 14px auto 0; font-size: 13px; color: var(--muted); background: none; border: 0; cursor: pointer; text-decoration: underline; }

@@ -1515,3 +1515,31 @@ language sql stable security definer set search_path = public as $$
       from public.contaazul_conn where id = 1), json_build_object('connected', false)) end
 $$;
 grant execute on function public.contaazul_status() to authenticated;
+
+-- ---------- Jeremias: cobranças de hora em hora por notificação (push) ----------
+-- Cada aparelho que ativa as notificações fica salvo aqui. As chaves do push (VAPID) são criadas
+-- sozinhas pela função "jeremias-push" na primeira vez e ficam guardadas só no banco.
+create table if not exists public.push_subscriptions (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references public.profiles(id) on delete cascade default auth.uid(),
+  endpoint   text not null unique,
+  p256dh     text not null,
+  auth       text not null,
+  device     text not null default '',
+  created_at timestamptz not null default now()
+);
+alter table public.push_subscriptions enable row level security;
+drop policy if exists "push: o próprio aparelho" on public.push_subscriptions;
+create policy "push: o próprio aparelho" on public.push_subscriptions for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update, delete on public.push_subscriptions to authenticated;
+
+create table if not exists public.push_keys (
+  id            int primary key default 1 check (id = 1),
+  vapid_public  text not null,
+  vapid_private text not null,
+  secret        text not null,
+  created_at    timestamptz not null default now()
+);
+alter table public.push_keys enable row level security;
+revoke all on public.push_keys from anon, authenticated;

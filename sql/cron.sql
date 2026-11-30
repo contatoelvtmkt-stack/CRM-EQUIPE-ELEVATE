@@ -92,3 +92,21 @@ select cron.schedule(
        timeout_milliseconds := 120000
      ) $$
 );
+
+-- Jeremias: cobrança de hora em hora, 8h às 18h (Brasília), segunda a sexta, por notificação no celular/computador
+do $$
+begin
+  perform cron.unschedule('jeremias-cobranca');
+exception when others then null;
+end $$;
+
+select cron.schedule(
+  'jeremias-cobranca',
+  '0 11-21 * * 1-5',
+  $$ select net.http_post(
+       url := 'https://yzpxyiisadexrwplcljp.supabase.co/functions/v1/jeremias-push',
+       headers := '{"Content-Type": "application/json"}'::jsonb,
+       body := '{"tick": true}'::jsonb,
+       timeout_milliseconds := 60000
+     ) $$
+);

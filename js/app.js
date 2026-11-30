@@ -1,6 +1,6 @@
 import { api, todayBR } from './api.js';
 import { JEREMIAS_SVG, TURTLE_SVG } from './avatars.js';
-import { JEREMIAS_EVERY_MIN } from './config.js';
+import { registerSW, pushState, enablePush, chime } from './push.js';
 import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, ROLES, sheetOpen, theme, feature, menuHidden, ico } from './ui.js';
 import { viewConfig } from './settings.js';
 import { mountJeremias, viewIA } from './jeremias.js';
@@ -28,7 +28,8 @@ async function start() {
   api.onAuth((s) => { if (!s) { state.me = null; renderLogin(); } });
   const s = await api.session();
   if (s) await enter(); else renderLogin();
-  setInterval(maybeJeremias, 60_000);
+  registerSW();
+  setInterval(maybeJeremias, 30_000);
   setInterval(async () => {
     if (state.me && todayBR() !== state.today) {
       state.today = todayBR(); state.date = state.today; state.painelDate = state.today;
@@ -66,7 +67,9 @@ async function enter() {
   await google.load();
   state.tab = readTab() || 'visao';
   render();
-  setTimeout(maybeJeremias, 4000);
+  const jq = new URLSearchParams(location.search).get('jer');
+  if (jq !== null) { const qs = new URLSearchParams(location.search); qs.delete('jer'); history.replaceState(null, '', `${location.pathname}${qs.toString() ? '?' + qs : ''}${location.hash}`); setTimeout(() => showJeremias({ slot: jq || undefined, force: true }), 1200); }
+  else setTimeout(maybeJeremias, 4000);
   startRealtime();
   // saldo baixo nas contas de anúncios (admin e gestor de tráfego)
   if (isAdsTeam()) loadLowBalances().then(() => { updateBadges(); if (feature('alerta_saldo')) lowBalancePopup((tab) => { state.tab = tab; render(); }); });
@@ -273,36 +276,79 @@ async function render() {
 }
 
 // ---------------------------------------------------------------------
-// Jeremias: a cada 2 horas pergunta como estão as demandas (menos admin/gestora)
+// Jeremias: cobra como estão as demandas de hora em hora, das 8h às 18h, de segunda a sexta (todo mundo).
+// Com o CRM aberto: pop-up com som. Com o CRM fechado: notificação push (função jeremias-push).
 // ---------------------------------------------------------------------
+const JER_MSGS = [
+  (n) => `E aí, ${n}! Como estão as demandas por aí? ☕`,
+  (n) => `Toc, toc! Jeremias passando pra saber: tudo nos trilhos, ${n}?`,
+  (n) => `${n}, checagem relâmpago ⚡ Como está o andamento?`,
+  (n) => `Ei, ${n}! As demandas estão voando ou de boa? ✈️`,
+  (n) => `Pausa rápida, ${n}: como vai a lista de hoje?`,
+  (n) => `Jeremias na área! 👋 Tudo certo com as entregas, ${n}?`,
+  (n) => `${n}, me conta: o dia está rendendo? 🚀`,
+  (n) => `Hora do check-in! Como estão as coisas, ${n}?`,
+  (n) => `Passando só pra dar um alô, ${n}. Demandas em dia? 😄`,
+  (n) => `${n}, bora ver: tá fluindo ou tá travando? 🧩`,
+  (n) => `Opa, ${n}! Como está a energia por aí? 🔋`
+];
+const JER_FIRST = { 8: 'bom dia! ☀️ Bora começar o dia com tudo?', 12: 'já já é hora do almoço 🍽️ Como estão as demandas até aqui?', 18: 'reta final do dia! 🏁 Ficou tudo certo hoje?' };
+function brNow() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', weekday: 'short', hour12: false }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  const hour = Number(p.hour) % 24;
+  return { hour, slot: `${p.year}-${p.month}-${p.day}T${hour}`, workday: !['Sat', 'Sun'].includes(p.weekday) && hour >= 8 && hour <= 18 };
+}
+const jerKey = () => `elvt-jer-slot-${state.me?.id}`;
+function jerMessage(hour) {
+  const n = String(state.me?.name || '').split(' ')[0] || 'pessoal';
+  return JER_FIRST[hour] ? `${n}, ${JER_FIRST[hour]}` : JER_MSGS[(hour + n.length) % JER_MSGS.length](n);
+}
 function maybeJeremias() {
-  if (!state.me || !feature('lembrete_jeremias') || isManager() || document.hidden || $('.onb') || $('.jer-wrap') || $('#sheet-root').children.length) return;
-  const key = `elvt-jer-${state.me.id}`;
-  const last = Number(store.get(key) || 0);
-  if (!last) { store.set(key, String(Date.now())); return; } // começa a contar a partir do 1º acesso
-  if (Date.now() - last >= (Number(feature('lembrete_min')) || JEREMIAS_EVERY_MIN) * 60_000) showJeremias();
+  if (!state.me || !feature('lembrete_jeremias') || document.hidden) return;
+  const t = brNow();
+  if (!t.workday || store.get(jerKey()) === t.slot) return;
+  if ($('.onb') || $('.jer-wrap') || $('#sheet-root').children.length) return; // tenta de novo no próximo minuto
+  showJeremias({ slot: t.slot, body: jerMessage(t.hour) });
 }
 
-export function showJeremias() {
+export async function showJeremias(d = {}) {
+  if (!state.me || $('.jer-wrap')) return;
+  const t = brNow();
+  const slot = d.slot || t.slot;
+  if (!d.force && store.get(jerKey()) === slot) return;
+  const ps = (await pushState().catch(() => ({ state: 'unsupported' }))).state;
   const el = document.createElement('div');
   el.className = 'jer-wrap';
   el.innerHTML = `<div class="jer card glow" role="dialog" aria-modal="true" aria-labelledby="jer-q">
     <div class="face">${JEREMIAS_SVG}</div>
     <div class="from">Mensagem de<b>Jeremias</b></div>
-    <p id="jer-q">Tudo certo com as demandas, pessoal? Como está o andamento?</p>
+    <p id="jer-q">${esc(d.body || jerMessage(t.hour))}</p>
     <div class="two">
       <button class="btn btn-ghost" data-a="devagar">${TURTLE_SVG} Devagar hoje</button>
       <button class="btn btn-red" data-a="ok">Tudo certo!</button>
     </div>
+    ${ps === 'off' || ps === 'ios-install' ? `<button class="linkish jer-push" data-a="push">🔔 ${ps === 'off' ? 'Receber no celular, mesmo com o CRM fechado' : 'Como receber no iPhone'}</button>` : ''}
   </div>`;
   document.body.appendChild(el);
+  chime();
+  if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
   el.onclick = async (e) => {
     const b = e.target.closest('[data-a]'); if (!b) return;
-    store.set(`elvt-jer-${state.me.id}`, String(Date.now()));
+    if (b.dataset.a === 'push') {
+      if (ps === 'ios-install') return toast('No iPhone: toque em Compartilhar → Adicionar à Tela de Início. Abra o CRM pelo ícone e ative em Perfil.');
+      try { if (await enablePush()) b.remove(); } catch (er) { toast(er.message); }
+      return;
+    }
+    store.set(jerKey(), slot);
     el.remove();
     try { await api.pulse(b.dataset.a); } catch { /* segue mesmo assim */ }
-    toast(b.dataset.a === 'ok' ? 'Boa! O Jeremias ficou feliz.' : 'Tudo bem, um passo de cada vez 🐢');
+    toast(b.dataset.a === 'ok' ? 'Boa! O Jeremias ficou feliz 🎉' : 'Tudo bem, um passo de cada vez 🐢');
   };
 }
+
+// a notificação chegou com o CRM aberto, ou a pessoa tocou nela
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => {
+  if (e.data?.type === 'jeremias' && state.me && feature('lembrete_jeremias') !== false) showJeremias({ slot: e.data.slot, body: e.data.body, force: e.data.open });
+});
 
 start();

@@ -1,3 +1,4 @@
+import { pushCard, bindPushCard } from './push.js';
 import { renderReport, periodLabel } from './report.js';
 import { clientRow, clientSheet, goalsCard } from './admin.js';
 import { api, todayBR, addDays, dominantColor } from './api.js';
@@ -823,6 +824,7 @@ export async function viewPerfil() {
         <div><b data-count="${s.finalizada}">0</b><small>Entregues 30d</small></div>
         <div><b class="${s.late ? 'red' : ''}" data-count="${s.late}">0</b><small>Atrasos 30d</small></div>
       </div>
+      <div id="push-slot" style="margin-top:12px"></div>
       <div class="section-title"><h2>Foto de perfil</h2><span>da galeria ou da câmera</span></div>
       <div class="photo-row card rise" style="--i:2">
         ${me.photo_url ? `<img src="${esc(me.photo_url)}" alt="Sua foto">` : `<span class="ph">${I.camera}</span>`}
@@ -842,6 +844,8 @@ export async function viewPerfil() {
         <button class="card" id="out">${I.out}<span>Sair</span></button>
       </div>
     </div>`;
+  const fillPush = async () => { const el = $('#push-slot'); if (!el) return; el.innerHTML = await pushCard(); bindPushCard(el, fillPush); };
+  fillPush();
   const upload = async (e) => {
     const file = e.target.files[0]; e.target.value = '';
     if (!file) return;

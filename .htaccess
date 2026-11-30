@@ -36,3 +36,10 @@ AddDefaultCharset UTF-8
 AddType application/javascript .js .mjs
 AddType image/svg+xml .svg
 AddType application/manifest+json .webmanifest
+
+# imagens da marca: o navegador confere se mudou (evita logo antiga em cache)
+<IfModule mod_headers.c>
+  <FilesMatch "\.svg$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>

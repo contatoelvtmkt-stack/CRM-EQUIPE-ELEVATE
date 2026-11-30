@@ -159,7 +159,7 @@ function exportHtml(f) {
   header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #cc0000;padding-bottom:12px;margin-bottom:18px}
   h1{font-size:24px;margin:0}h2{font-size:17px;color:#cc0000;margin:24px 0 8px}.q{border-bottom:1px solid #ddd;padding:8px 0}.q b{display:block;font-size:13px;color:#555}.q p{margin:4px 0 0;font-size:14px}
   .tag{display:inline-block;border:1px solid #ccc;padding:1px 6px;margin:2px;font-size:12px}.muted{color:#999}.foot{margin-top:24px;font-size:12px;color:#555}a{color:#cc0000}</style></head>
-  <body><header><div><small>${esc(f.name)}</small><h1>${esc(clientName(f.client_id) || 'Cliente')}</h1></div><img src="${location.origin}${location.pathname.replace(/[^/]*$/, '')}assets/img/logo-preto.svg" width="110" alt="Elevate"></header>
+  <body><header><div><small>${esc(f.name)}</small><h1>${esc(clientName(f.client_id) || 'Cliente')}</h1></div><img src="${location.origin}${location.pathname.replace(/[^/]*$/, '')}assets/img/logo-181818.svg" width="110" alt="Elevate"></header>
   ${rows}
   <p class="foot">${f.status === 'concluido' ? `Finalizado em ${new Date(f.submitted_at || f.updated_at).toLocaleString('pt-BR')}${f.consent_name ? ` · aceite de uso das informações por ${esc(f.consent_name)}${f.consent_at ? ' em ' + new Date(f.consent_at).toLocaleString('pt-BR') : ''}` : ''}.` : 'Ainda não finalizado pelo cliente.'}</p></body></html>`;
 }

@@ -852,7 +852,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=datetime-local]::-webk
 }
 [data-theme=light] body { background: #f3f3f3 url('../assets/img/bg-branco.jpg') center / cover fixed; }
 [data-theme=light] body::before { background: radial-gradient(60% 55% at 50% 0%, rgba(204,0,0,.08), transparent 70%); }
-[data-theme=light] img.logo, [data-theme=light] .boot img, [data-theme=light] .login .logo { content: url('../assets/img/logo-preto.svg'); }
+[data-theme=light] img.logo, [data-theme=light] .boot img, [data-theme=light] .login .logo { content: url('../assets/img/logo-181818.svg'); }
 [data-theme=light] input[type=date].input, [data-theme=light] select.input, [data-theme=light] input[type=datetime-local].input { color-scheme: light; }
 @media (min-width: 1000px) {
   [data-theme=light] .side { background: linear-gradient(180deg, rgba(255,255,255,.94), rgba(250,250,250,.98)); }
@@ -1381,7 +1381,7 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 .jer .face { border: 0; box-shadow: 0 0 0 4px var(--black), 0 0 0 6px var(--red), 0 12px 34px var(--red-glow); }
 
 .logo-mark { display: none; }
-[data-theme=light] .logo-mark { content: url('../assets/img/simbolo-preto.svg'); }
+[data-theme=light] .logo-mark { content: url('../assets/img/simbolo-181818.svg'); }
 .ob-exp { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; } .ob-exp .btn { width: auto; } .ob-exp .btn svg { width: 16px; height: 16px; } .ap-box .ob-exp { margin-bottom: 0; }
 [hidden] { display: none !important; }
 .seg button svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; }

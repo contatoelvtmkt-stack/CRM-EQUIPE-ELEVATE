@@ -12,7 +12,7 @@ const KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ||
 const GEMINI = (Deno.env.get('GEMINI_API_KEY') ?? '').trim();
 const GROQ = (Deno.env.get('GROQ_API_KEY') ?? '').trim();
 // do mais rápido para o mais completo; se um estiver sobrecarregado (503) ou no limite (429), tenta o próximo
-const FALLBACK_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash', 'gemini-flash-latest'];
 // descobre os modelos "flash" disponíveis para a chave (os nomes mudam com o tempo)
 let modelCache: { t: number; v: string[] } | null = null;
 async function geminiModels(): Promise<string[]> {
@@ -26,7 +26,7 @@ async function geminiModels(): Promise<string[]> {
       .filter((m: Obj) => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map((m: Obj) => String(m.name).replace(/^models\//, ''))
       .filter((n: string) => /flash/.test(n) && !/image|tts|audio|live|thinking|exp|preview|embedding|8b/.test(n))
-      .sort((a: string, b: string) => (/lite/.test(a) ? 1 : 0) - (/lite/.test(b) ? 1 : 0) || ver(b) - ver(a));
+      .sort((a: string, b: string) => (/lite/.test(b) ? 1 : 0) - (/lite/.test(a) ? 1 : 0) || ver(b) - ver(a));
   } catch { /* usa a lista fixa */ }
   const v = [...new Set([Deno.env.get('GEMINI_MODEL'), ...found.slice(0, 4), ...FALLBACK_MODELS].filter(Boolean))] as string[];
   modelCache = { t: Date.now(), v };
@@ -140,7 +140,7 @@ function slim(v: any, depth = 0): any {
   return v;
 }
 
-async function buildContext(me: Obj, settings: Obj) {
+async function buildContext(me: Obj, settings: Obj, jwt = '') {
   const today = brDate();
   const out: string[] = [];
   const safe = async <T>(p: Promise<T>, f: T) => { try { return await p; } catch { return f; } };
@@ -153,7 +153,25 @@ async function buildContext(me: Obj, settings: Obj) {
   out.push(`Equipe: ${people.map((p: Obj) => `${p.name} (${p.role})`).join('; ')}`);
   out.push(`Clientes: ${clients.map((c: Obj) => `${c.name}${c.ig_username || c.instagram ? ` (@${c.ig_username || c.instagram})` : ''}${c.notes ? ` — observações: ${String(c.notes).slice(0, 200)}` : ''}`).join(' | ') || 'nenhum'}`);
 
-  const mine = await safe(db(`tasks?select=title,client_id,stage,status,priority,task_date,due_date,post_format,post_at&assigned_to=eq.${me.id}&task_date=gte.${today}&order=task_date,priority&limit=40`), []);
+  // agenda: compromissos do CRM e do Google Agenda da agência (de ontem até 21 dias à frente), buscados em paralelo
+  const from = new Date(Date.now() - 864e5).toISOString(), to = new Date(Date.now() + 21 * 864e5).toISOString();
+  const evP = safe(db(`events?select=title,kind,starts_at,ends_at,all_day,client_id,location,meet_url,attendees,private,created_by&starts_at=gte.${from}&starts_at=lte.${to}&order=starts_at&limit=80`), []);
+  const gP = jwt ? safe((async () => {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 7000);
+    try {
+      const r = await fetch(`${URL_}/functions/v1/google-auth`, { method: 'POST', signal: ctl.signal, headers: { Authorization: `Bearer ${jwt}`, apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'list_events', from, to }) });
+      return (await r.json())?.events ?? [];
+    } finally { clearTimeout(t); }
+  })(), [] as Obj[]) : Promise.resolve([] as Obj[]);
+  const fmt = (iso: string, allDay: boolean) => allDay ? `${brDate(new Date(iso))} (dia todo)` : new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  const mineP = safe(db(`tasks?select=title,client_id,stage,status,priority,task_date,due_date,post_format,post_at&assigned_to=eq.${me.id}&task_date=gte.${today}&order=task_date,priority&limit=40`), []);
+  const [evs, gevs, mine] = await Promise.all([evP, gP, mineP]);
+  const visible = evs.filter((e: Obj) => !e.private || e.created_by === me.id || (e.attendees || []).includes(me.id));
+  const agenda = [
+    ...visible.map((e: Obj) => ({ t: e.starts_at, line: `${fmt(e.starts_at, e.all_day)} · ${e.title} (${e.kind})${e.client_id ? ' · ' + cname(e.client_id) : ''}${(e.attendees || []).length ? ' · com ' + e.attendees.map(pname).join(', ') : ''}${e.location ? ' · ' + e.location : ''}${e.meet_url ? ' · Meet' : ''}` })),
+    ...gevs.map((e: Obj) => ({ t: e.starts_at, line: `${fmt(e.starts_at, e.all_day)} · ${e.title} (Google Agenda${e.calendar ? ' · ' + e.calendar : ''})${e.location ? ' · ' + e.location : ''}${e.meet_url ? ' · Meet' : ''}` }))
+  ].sort((a, b) => String(a.t).localeCompare(String(b.t)));
+  out.push(`Agenda (compromissos de ontem até os próximos 21 dias, horário de Brasília; hoje é ${today}):\n${agenda.length ? agenda.map((a) => a.line).join('\n') : 'nenhum compromisso'}`);
   out.push(`Demandas de ${me.name} a partir de hoje (${today}): ${mine.length ? mine.map((t: Obj) => `[${t.task_date}] ${t.title} · ${cname(t.client_id)} · etapa ${t.stage} · status ${t.status} · prioridade ${t.priority} · prazo ${t.due_date}${t.post_at ? ` · postagem ${t.post_at}` : ''}`).join('\n') : 'nenhuma'}`);
 
   if (hasPerm(settings, 'manager', me.role) || hasPerm(settings, 'reviewer', me.role)) {
@@ -164,7 +182,7 @@ async function buildContext(me: Obj, settings: Obj) {
     const reps = await safe(db('reports?select=client_id,kind,period_start,period_end,data&order=period_start.desc&limit=30'), []);
     const last = new Map<string, Obj>();
     for (const r of reps) if (!last.has(r.client_id)) last.set(r.client_id, r);
-    out.push(`Último relatório de cada cliente (métricas resumidas; "prevTotals" é o período anterior):\n${[...last.values()].map((r) => `${cname(r.client_id)} (${r.period_start} a ${r.period_end}): ${JSON.stringify(slim(r.data))}`).join('\n').slice(0, 14000) || 'nenhum relatório gerado ainda'}`);
+    out.push(`Último relatório de cada cliente (métricas resumidas; "prevTotals" é o período anterior):\n${[...last.values()].map((r) => `${cname(r.client_id)} (${r.period_start} a ${r.period_end}): ${JSON.stringify(slim(r.data))}`).join('\n').slice(0, 7000) || 'nenhum relatório gerado ainda'}`);
     const fb = await safe(db('report_feedback?select=client_id,stars,comment,updated_at&order=updated_at.desc&limit=10'), []);
     if (fb.length) out.push(`Avaliações recentes dos clientes: ${fb.map((f: Obj) => `${cname(f.client_id)}: ${f.stars}★ "${String(f.comment || '').slice(0, 160)}"`).join(' | ')}`);
   }
@@ -183,20 +201,19 @@ async function gemini(system: string, history: Obj[]) {
     contents: history.reduce((acc: Obj[], m) => { const last = acc[acc.length - 1]; if (last && last.role === m.role) { last.parts[0].text += `\n\n${m.content}`; if (m.parts?.length) last.parts.push(...m.parts); } else acc.push({ role: m.role, parts: [{ text: m.content }, ...(m.parts || [])] }); return acc; }, [])
   };
   const call = async (model: string, thinking: boolean) => {
-    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 40000);
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 20000);
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI },
         body: JSON.stringify({ ...base, generationConfig: { temperature: 0.7, maxOutputTokens: 2048, ...(thinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } })
       });
       return { r, d: await r.json().catch(() => ({})) };
-    } catch { return { r: { ok: false, status: 504 } as Response, d: { error: { message: 'demorou mais de 40s' } } as Obj }; } finally { clearTimeout(timer); }
+    } catch { return { r: { ok: false, status: 504 } as Response, d: { error: { message: 'demorou mais de 20s' } } as Obj }; } finally { clearTimeout(timer); }
   };
   const errs: string[] = [];
   for (const model of GEMINI ? await geminiModels() : []) {
     let { r, d } = await call(model, true);
     if (!r.ok && r.status === 400 && !/API key/i.test(d.error?.message || '')) ({ r, d } = await call(model, false)); // alguns modelos não aceitam a opção de "pensar"
-    if (r.status === 503) { await new Promise((ok) => setTimeout(ok, 1200)); ({ r, d } = await call(model, true)); }
     if (r.ok) {
       const text = (d.candidates?.[0]?.content?.parts ?? []).filter((p: Obj) => !p.thought).map((p: Obj) => p.text ?? '').join('').trim();
       if (text) return text;
@@ -275,6 +292,7 @@ Deno.serve(async (req) => {
       if (!canUseAgent(me.role, agent)) return json({ error: 'Esse agente é de outra função.' }, 403);
       chat = await insert('ai_chats', { user_id: me.id, agent, title: text.replace(/\s+/g, ' ').slice(0, 60) });
     }
+    const ctxP = buildContext(me, settings, (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, ''));
     const past: Obj[] = await db(`ai_messages?chat_id=eq.${chat.id}&select=role,content&order=created_at.desc&limit=20`);
     await insert('ai_messages', { chat_id: chat.id, role: 'user', content: text, attachments: files.map((f) => ({ url: f.url, mime: f.mime, name: String(f.name || '').slice(0, 120) })) });
     // anexos vão para o Gemini como dados (imagem e vídeo de até ~18 MB no total)
@@ -290,7 +308,7 @@ Deno.serve(async (req) => {
       } catch { /* ignora o anexo que falhou */ }
     }
     const history = [...past.reverse().map((m) => ({ ...m, content: m.content })), { role: 'user', content: text, parts }];
-    const ctx = await buildContext(me, settings);
+    const ctx = await ctxP;
     const reply = await gemini(systemPrompt(chat.agent, me, ctx), history);
     await insert('ai_messages', { chat_id: chat.id, role: 'model', content: reply.slice(0, 20000) });
     await db(`ai_chats?id=eq.${chat.id}`, { method: 'PATCH', body: JSON.stringify({ updated_at: new Date().toISOString() }) });

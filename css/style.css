@@ -1470,3 +1470,15 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 [data-theme=light] .kpi.card, [data-theme=light] .stats3.card, [data-theme=light] .card.glow, [data-theme=light] .goal { animation-name: elvt-float-l; }
 @keyframes elvt-float-l { 0%, 100% { box-shadow: 0 10px 28px rgba(0,0,0,.08); } 50% { box-shadow: 6px 18px 38px rgba(0,0,0,.14); } }
 @media (prefers-reduced-motion: reduce) { .kpi.card, .stats3.card, .card.glow, .card.glow-b, .vg-today, .goal { animation: none; } }
+
+/* ---------- Fundo com textura sem pixelar (principalmente no celular) ----------
+   O iPhone ignora o fundo "fixo" e estica a imagem pela altura da página inteira, o que pixela a textura.
+   Agora a textura fica numa camada presa à tela, sempre do tamanho do aparelho. */
+html { background: #000; }
+body, [data-theme=light] body { background: transparent; }
+body::after {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: #0c0c0c url('../assets/img/bg-preto.jpg') center / cover no-repeat;
+}
+[data-theme=light] { background: #f3f3f3; }
+[data-theme=light] body::after { background: linear-gradient(rgba(243,243,243,.55), rgba(243,243,243,.55)), #f3f3f3 url('../assets/img/bg-branco.jpg') center / cover no-repeat; }

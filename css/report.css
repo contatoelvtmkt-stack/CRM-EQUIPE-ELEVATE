@@ -193,3 +193,5 @@ body:has(.rep-view) .sheet { z-index: 67; }
 .rep-m .rf { flex-direction: column; gap: 4px; }
 .rep-m .rep-pages { justify-content: stretch; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .rep-m .rep-page, .rep-m .rbody > * { min-width: 0; }
+/* no celular o relatório fica comprido: sem a textura atrás dos retângulos (ela esticava e pixelava) */
+.rep-m .rep-page { background: linear-gradient(180deg, #181818, #0b0b0b); }

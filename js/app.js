@@ -1,6 +1,7 @@
 import { api, todayBR } from './api.js';
 import { JEREMIAS_SVG, TURTLE_SVG } from './avatars.js';
 import { registerSW, pushState, enablePush, chime } from './push.js';
+import { applyCustomRoles } from './ui.js';
 import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, ROLES, sheetOpen, theme, feature, menuHidden, ico } from './ui.js';
 import { viewConfig } from './settings.js';
 import { mountJeremias, viewIA } from './jeremias.js';
@@ -69,6 +70,7 @@ async function enter() {
   if (state.me.role === 'pendente' || state.me.active === false) { renderWaiting(); return; }
   await api.rollover().catch(() => {});
   [state.me, state.people, state.clients, state.settings] = await Promise.all([api.me(), api.profiles(), api.clients().catch(() => []), api.settings().catch(() => ({}))]);
+  applyCustomRoles(state.settings);
   await google.load();
   state.tab = new URLSearchParams(location.search).get('tab') || readTab() || 'visao';
   render();

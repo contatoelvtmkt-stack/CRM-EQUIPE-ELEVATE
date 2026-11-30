@@ -4,10 +4,19 @@ import { avatarSVG } from './avatars.js';
 // ---------------------------------------------------------------------
 // Rótulos
 // ---------------------------------------------------------------------
-export const ROLES = {
-  admin: 'Administrador', gestora: 'Gestora de projetos', designer_editor: 'Designer / Editor',
+export const BASE_ROLES = {
+  admin: 'Administrador', gestora: 'Gestora de projetos', designer_editor: 'Designer / Editor', editor_filmmaker: 'Editor / Filmmaker',
   social_media: 'Social media', trafego: 'Gestor de tráfego', pendente: 'Aguardando cargo'
 };
+export const ROLES = { ...BASE_ROLES };
+// funções criadas pelo administrador (Configurações → Pessoas e funções)
+export function applyCustomRoles(settings) {
+  Object.keys(ROLES).forEach((k) => { if (!(k in BASE_ROLES)) delete ROLES[k]; });
+  const pend = ROLES.pendente; delete ROLES.pendente;
+  (settings?.roles || []).forEach((r) => { if (r?.key && r?.label && !(r.key in BASE_ROLES)) ROLES[r.key] = r.label; });
+  ROLES.pendente = pend;
+}
+export const teamRoles = () => Object.keys(ROLES).filter((k) => k !== 'admin' && k !== 'pendente');
 export const PRIOS = { baixa: 'Baixa', media: 'Média', alta: 'Alta', urgente: 'Urgente' };
 export const PRIO_ORDER = { urgente: 0, alta: 1, media: 2, baixa: 3 };
 export const STATUS = {

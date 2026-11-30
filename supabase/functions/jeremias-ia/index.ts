@@ -76,10 +76,17 @@ const AGENTS: Record<string, { name: string; focus: string }> = {
   admin: { name: 'Agente - Administração', focus: 'visão geral da agência, prioridades, organização do time, processos, atendimento a clientes, decisões de negócio e uso das Configurações do CRM' },
   gestora: { name: 'Agente - Gestão de projetos', focus: 'planejamento de demandas, prazos, distribuição de tarefas, acompanhamento do Kanban, aprovação com clientes, resumos para reuniões e comunicação com clientes' },
   designer_editor: { name: 'Agente - Designer / Editor', focus: 'direção de arte, ideias visuais, roteiros e cortes de vídeo, referências, especificações de formatos (feed, carrossel, Reels, story), briefings visuais e organização das entregas' },
+  editor_filmmaker: { name: 'Agente - Editor / Filmmaker', focus: 'captação e edição de vídeo: roteiros, decupagem, planos e enquadramentos, iluminação e áudio na gravação, cortes para Reels, TikTok e YouTube, trilhas, legendas, cor, organização dos arquivos e prazos de entrega' },
   social_media: { name: 'Agente - Social Media', focus: 'legendas, roteiros de Reels, ideias de pauta, calendário editorial, hashtags, chamadas para ação, análise de métricas do Instagram e Facebook e respostas a clientes' },
   trafego: { name: 'Agente - Tráfego pago', focus: 'campanhas no Meta Ads, públicos, criativos e textos de anúncio, leitura de métricas (CPM, CTR, custo por resultado, frequência), otimização de verba e saldos das contas de anúncios' }
 };
 const canUseAgent = (role: string, agent: string) => role === 'admin' || role === 'gestora' || role === agent;
+// funções criadas pelo administrador (app_settings.data.roles) ganham um agente com o nome delas
+function agentOf(key: string, settings: Obj) {
+  if (AGENTS[key]) return AGENTS[key];
+  const r = (settings?.roles || []).find((x: Obj) => x?.key === key);
+  return r ? { name: `Agente - ${r.label}`, focus: `o dia a dia da função ${r.label} na agência: organização das demandas, prazos, boas práticas da área, ideias e textos` } : null;
+}
 
 const GUIA = `Como o CRM da Elevate funciona (use para ensinar a pessoa a usar a plataforma):
 - Visão Geral: alertas, minhas demandas do dia, agenda do dia, metas e o time.
@@ -101,8 +108,8 @@ const GUIA = `Como o CRM da Elevate funciona (use para ensinar a pessoa a usar a
 - Menu da conta (foto no canto superior direito): perfil, tema claro ou escuro e sair.
 - Nova tarefa: botão vermelho "+".`;
 
-function systemPrompt(agent: string, me: Obj, ctx: string) {
-  const a = AGENTS[agent];
+function systemPrompt(agent: string, me: Obj, ctx: string, settings: Obj = {}) {
+  const a = agentOf(agent, settings) ?? AGENTS.admin;
   const hoje = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'full', timeStyle: 'short' }).format(new Date());
   return `Você é o Jeremias, o assistente de IA do CRM da Elevate, uma agência de marketing digital. Neste chat você atua como "${a.name}", especialista em ${a.focus}.
 Você conversa com ${me.name} (${me.role}). Agora é ${hoje} (horário de Brasília).
@@ -288,7 +295,7 @@ Deno.serve(async (req) => {
       [chat] = await db(`ai_chats?id=eq.${encodeURIComponent(chat_id)}&user_id=eq.${me.id}&select=*`);
       if (!chat) return json({ error: 'Conversa não encontrada.' }, 404);
     } else {
-      const agent = AGENTS[askedAgent] ? askedAgent : (AGENTS[me.role] ? me.role : 'admin');
+      const agent = agentOf(askedAgent, settings) ? askedAgent : (agentOf(me.role, settings) ? me.role : 'admin');
       if (!canUseAgent(me.role, agent)) return json({ error: 'Esse agente é de outra função.' }, 403);
       chat = await insert('ai_chats', { user_id: me.id, agent, title: text.replace(/\s+/g, ' ').slice(0, 60) });
     }
@@ -309,7 +316,7 @@ Deno.serve(async (req) => {
     }
     const history = [...past.reverse().map((m) => ({ ...m, content: m.content })), { role: 'user', content: text, parts }];
     const ctx = await ctxP;
-    const reply = await gemini(systemPrompt(chat.agent, me, ctx), history);
+    const reply = await gemini(systemPrompt(chat.agent, me, ctx, settings), history);
     await insert('ai_messages', { chat_id: chat.id, role: 'model', content: reply.slice(0, 20000) });
     await db(`ai_chats?id=eq.${chat.id}`, { method: 'PATCH', body: JSON.stringify({ updated_at: new Date().toISOString() }) });
     return json({ chat_id: chat.id, title: chat.title, agent: chat.agent, reply });

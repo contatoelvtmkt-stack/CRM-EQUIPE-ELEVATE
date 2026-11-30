@@ -2,12 +2,11 @@
 import { api } from './api.js';
 import {
   I, ROLES, state, $, esc, face, toast, busy, firstName, emptyBox,
-  PERM_DEFAULTS, FEATURE_DEFAULTS
+  PERM_DEFAULTS, FEATURE_DEFAULTS, BASE_ROLES, applyCustomRoles, teamRoles
 } from './ui.js';
 import { memberSheet } from './views.js';
 
 const view = () => document.getElementById('view');
-const TEAM_ROLES = ['gestora', 'designer_editor', 'social_media', 'trafego'];
 
 // o que cada permissão libera (o admin sempre tem todas)
 const PERMS = [
@@ -54,6 +53,7 @@ export async function viewConfig(t) {
 async function save(msg = 'Configurações salvas.') {
   const saved = await api.saveSettings(draft);
   state.settings = saved || draft;
+  applyCustomRoles(state.settings);
   toast(msg);
   state.render();
 }
@@ -75,6 +75,37 @@ async function tabPessoas() {
         ${roleSel(p)}
         <button class="icon-btn" data-edit="${p.id}" aria-label="Editar ${esc(p.name)}">${I.pencil}</button>
       </div>`).join('')}</div>`;
+  // ---------- funções (cargos) ----------
+  const custom = draft.roles || [];
+  const inUse = (k) => people.filter((p) => p.role === k && !p.removed_at).length;
+  $('#cfg-body').insertAdjacentHTML('beforeend', `
+    <div class="section-title" style="margin-top:26px"><h2>Funções</h2><span>as funções novas aparecem na escolha de cada pessoa e em Acessos e menus</span></div>
+    <div class="cfg-roles">
+      ${Object.entries(BASE_ROLES).filter(([k]) => k !== 'pendente').map(([k, v]) => `<div class="card cfg-role-i"><b>${esc(v)}</b><small>padrão · ${inUse(k)} pessoa${inUse(k) === 1 ? '' : 's'}</small></div>`).join('')}
+      ${custom.map((r) => `<div class="card cfg-role-i"><b>${esc(r.label)}</b><small>criada por você · ${inUse(r.key)} pessoa${inUse(r.key) === 1 ? '' : 's'}</small>
+        <button class="icon-btn" data-rdel="${esc(r.key)}" aria-label="Excluir a função ${esc(r.label)}" title="Excluir">${I.x}</button></div>`).join('')}
+    </div>
+    <form class="cfg-role-new" id="role-f"><input class="input" id="role-n" maxlength="40" placeholder="Nome da nova função (ex.: Fotógrafo, Copywriter)"><button class="btn btn-red btn-sm" type="submit">${I.plus} Criar função</button></form>`);
+  $('#role-f').onsubmit = (e) => {
+    e.preventDefault();
+    const label = $('#role-n').value.trim().replace(/\s+/g, ' ');
+    if (label.length < 2) return toast('Digite o nome da função.');
+    if (Object.values(ROLES).some((v) => v.toLowerCase() === label.toLowerCase())) return toast('Já existe uma função com esse nome.');
+    let key = label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30) || 'funcao';
+    if (!/^[a-z]/.test(key)) key = `f_${key}`;
+    while (key in ROLES || key.length < 2) key += '_1';
+    draft.roles = [...custom, { key, label }];
+    busy(e.submitter || e.target.querySelector('button'), async () => { try { await save(`Função "${label}" criada.`); viewConfig('pessoas'); } catch (er) { toast(er.message); } });
+  };
+  $('#cfg-body').addEventListener('click', async (e) => {
+    const d = e.target.closest('[data-rdel]'); if (!d) return;
+    e.stopPropagation();
+    const r = custom.find((x) => x.key === d.dataset.rdel);
+    if (inUse(r.key)) return toast(`Antes de excluir, mude a função das ${inUse(r.key)} pessoa(s) que são "${r.label}".`);
+    if (!confirm(`Excluir a função "${r.label}"?`)) return;
+    draft.roles = custom.filter((x) => x.key !== r.key);
+    try { await save(`Função "${r.label}" excluída.`); viewConfig('pessoas'); } catch (er) { toast(er.message); }
+  }, true);
   $('#cfg-add').onclick = () => memberSheet(null, () => viewConfig('pessoas'));
   $('#cfg-body').onclick = (e) => {
     const b = e.target.closest('[data-edit]'); if (!b) return;
@@ -102,15 +133,15 @@ function tabAcessos() {
     $('#cfg-body').innerHTML = `
       <div class="section-title"><h2>Acessos por função</h2><span>o administrador tem acesso a tudo</span></div>
       <div class="card cfg-matrix rise"><div class="mx-scroll"><table>
-        <thead><tr><th>Permissão</th>${TEAM_ROLES.map((r) => `<th>${ROLES[r]}</th>`).join('')}</tr></thead>
-        <tbody>${PERMS.map(([k, l, d]) => `<tr><td><b>${l}</b><small>${d}</small></td>${TEAM_ROLES.map((r) => `<td><label class="ck"><input type="checkbox" data-perm="${k}" data-r="${r}" ${has(k, r) ? 'checked' : ''}><span aria-hidden="true"></span><i class="sr">${l} para ${ROLES[r]}</i></label></td>`).join('')}</tr>`).join('')}
-          <tr><td><b>Financeiro</b><small>Faturamento, custos, planos e valores. Fica só com o administrador.</small></td>${TEAM_ROLES.map(() => '<td><span class="muted" title="Só o administrador">—</span></td>').join('')}</tr>
+        <thead><tr><th>Permissão</th>${teamRoles().map((r) => `<th>${ROLES[r]}</th>`).join('')}</tr></thead>
+        <tbody>${PERMS.map(([k, l, d]) => `<tr><td><b>${l}</b><small>${d}</small></td>${teamRoles().map((r) => `<td><label class="ck"><input type="checkbox" data-perm="${k}" data-r="${r}" ${has(k, r) ? 'checked' : ''}><span aria-hidden="true"></span><i class="sr">${l} para ${ROLES[r]}</i></label></td>`).join('')}</tr>`).join('')}
+          <tr><td><b>Financeiro</b><small>Faturamento, custos, planos e valores. Fica só com o administrador.</small></td>${teamRoles().map(() => '<td><span class="muted" title="Só o administrador">—</span></td>').join('')}</tr>
         </tbody></table></div></div>
 
       <div class="section-title" style="margin-top:22px"><h2>Menus visíveis</h2><span>esconda o que cada função não precisa ver</span></div>
       <div class="card cfg-matrix rise"><div class="mx-scroll"><table>
-        <thead><tr><th>Menu</th>${TEAM_ROLES.map((r) => `<th>${ROLES[r]}</th>`).join('')}</tr></thead>
-        <tbody>${MENUS.map(([k, l, need]) => `<tr><td><b>${l}</b>${need ? `<small>exige: ${PERMS.find((p) => p[0] === need)[1]}</small>` : ''}</td>${TEAM_ROLES.map((r) => {
+        <thead><tr><th>Menu</th>${teamRoles().map((r) => `<th>${ROLES[r]}</th>`).join('')}</tr></thead>
+        <tbody>${MENUS.map(([k, l, need]) => `<tr><td><b>${l}</b>${need ? `<small>exige: ${PERMS.find((p) => p[0] === need)[1]}</small>` : ''}</td>${teamRoles().map((r) => {
           const allowed = !need || has(need, r);
           const vis = allowed && !(draft.menus[r] || []).includes(k);
           return `<td><label class="ck ${allowed ? '' : 'dis'}" title="${allowed ? '' : 'Libere a permissão acima primeiro'}"><input type="checkbox" data-menu="${k}" data-r="${r}" ${vis ? 'checked' : ''} ${allowed ? '' : 'disabled'}><span aria-hidden="true"></span><i class="sr">${l} para ${ROLES[r]}</i></label></td>`;

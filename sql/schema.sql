@@ -1551,3 +1551,33 @@ create table if not exists public.event_notifications (
 );
 alter table public.event_notifications enable row level security;
 revoke all on public.event_notifications from anon, authenticated;
+
+-- ---------- Funções personalizadas (o administrador cria em Configurações → Pessoas e funções) ----------
+-- As funções novas ficam em app_settings.data.roles = [{ "key": "...", "label": "..." }].
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check check (role ~ '^[a-z][a-z0-9_]{1,39}$');
+alter table public.ai_chats drop constraint if exists ai_chats_agent_check;
+alter table public.ai_chats add constraint ai_chats_agent_check check (agent ~ '^[a-z][a-z0-9_]{1,39}$');
+
+create or replace function public.role_exists(p_role text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p_role in ('pendente','admin','gestora','designer_editor','editor_filmmaker','social_media','trafego')
+      or exists (select 1 from public.app_settings s, jsonb_array_elements(coalesce(s.data->'roles', '[]'::jsonb)) r
+                 where s.id = 1 and r->>'key' = p_role)
+$$;
+
+create or replace function public.set_member(p_id uuid, p_name text, p_role text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_manager() then raise exception 'Sem permissão'; end if;
+  if not public.role_exists(p_role) then raise exception 'Essa função não existe mais. Atualize a página.'; end if;
+  -- só o administrador cria outro administrador ou mexe em um administrador
+  if not public.is_admin() and (p_role = 'admin' or (select role from public.profiles where id = p_id) = 'admin') then
+    raise exception 'Só o administrador pode alterar administradores';
+  end if;
+  if p_id = auth.uid() and p_role <> 'admin' and public.is_admin()
+     and (select count(*) from public.profiles where role = 'admin' and active and removed_at is null) <= 1 then
+    raise exception 'Você é o único administrador. Defina outro administrador antes de trocar sua função.';
+  end if;
+  update public.profiles set name = p_name, role = p_role where id = p_id;
+end $$;

@@ -7,6 +7,7 @@ export const AGENTS = {
   admin: 'Agente - Administração',
   gestora: 'Agente - Gestão de projetos',
   designer_editor: 'Agente - Designer / Editor',
+  editor_filmmaker: 'Agente - Editor / Filmmaker',
   social_media: 'Agente - Social Media',
   trafego: 'Agente - Tráfego pago'
 };
@@ -14,11 +15,15 @@ const SUGGEST = {
   admin: ['Resuma como está o time hoje', 'Quais clientes precisam de atenção?', 'Como mudo o acesso de uma função?'],
   gestora: ['Resuma as demandas do time hoje', 'Monte uma pauta de reunião com o cliente', 'O que está atrasado?'],
   designer_editor: ['O que tenho para hoje?', 'Ideias de capa para um Reels', 'Como envio a peça para revisão?'],
+  editor_filmmaker: ['O que tenho para gravar e editar hoje?', 'Monte um roteiro de Reels de 30s', 'Checklist para uma gravação externa'],
   social_media: ['Crie uma legenda para um post de promoção', 'Explique as métricas do último relatório', 'Ideias de pauta para a semana'],
   trafego: ['Explique o custo por resultado', 'Quais contas estão com saldo baixo?', 'Sugira textos para um anúncio']
 };
-const myAgents = () => (['admin', 'gestora'].includes(state.me.role) ? Object.keys(AGENTS) : [state.me.role]).filter((k) => AGENTS[k]);
-const defaultAgent = () => (AGENTS[state.me.role] ? state.me.role : 'admin');
+// funções criadas pelo administrador também ganham um agente (com o nome da função)
+const agentName = (k) => AGENTS[k] || (ROLES[k] ? `Agente - ${ROLES[k]}` : null);
+const allAgents = () => [...new Set([...Object.keys(AGENTS), ...Object.keys(ROLES).filter((k) => k !== 'pendente')])].filter(agentName);
+const myAgents = () => (['admin', 'gestora'].includes(state.me.role) ? allAgents() : [state.me.role]).filter(agentName);
+const defaultAgent = () => (agentName(state.me.role) && state.me.role !== 'pendente' ? state.me.role : 'admin');
 
 // texto simples com **negrito**, listas e quebras de linha (sempre escapado)
 function md(t) {
@@ -47,8 +52,8 @@ function md(t) {
 function chatPane(root, opts) {
   const s = { chatId: opts.chatId || null, agent: opts.agent || defaultAgent(), msgs: [], sending: false };
   const agentSel = myAgents().length > 1
-    ? `<select class="input jia-agent" aria-label="Agente">${myAgents().map((k) => `<option value="${k}" ${k === s.agent ? 'selected' : ''}>${AGENTS[k]}</option>`).join('')}</select>`
-    : `<b class="jia-agent-name">${AGENTS[s.agent]}</b>`;
+    ? `<select class="input jia-agent" aria-label="Agente">${myAgents().map((k) => `<option value="${k}" ${k === s.agent ? 'selected' : ''}>${agentName(k)}</option>`).join('')}</select>`
+    : `<b class="jia-agent-name">${agentName(s.agent)}</b>`;
   root.innerHTML = `
     <div class="jia-msgs" aria-live="polite"></div>
     <div class="chat-prev jia-prev"></div>
@@ -66,7 +71,7 @@ function chatPane(root, opts) {
       box.innerHTML = `<div class="jia-hello">
         <span class="jia-face">${JEREMIAS_SVG}</span>
         <b>Oi, ${esc(firstName(state.me.name))}! Eu sou o Jeremias.</b>
-        <small>${opts.head ? '' : `${AGENTS[s.agent]} · `}Pergunto, resumo, explico métricas e escrevo textos usando os dados do CRM.</small>
+        <small>${opts.head ? '' : `${agentName(s.agent)} · `}Pergunto, resumo, explico métricas e escrevo textos usando os dados do CRM.</small>
         <div class="jia-sug">${sug.map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
       </div>`;
     } else {
@@ -192,7 +197,7 @@ export async function viewIA() {
       <button class="icon-btn" id="ia-new" aria-label="Nova conversa" title="Nova conversa">${I.plus}</button></header>
     <div class="page ia-page">
       <aside class="ia-list card">
-        ${agents.length > 1 ? `<select class="input" id="ia-filter" aria-label="Filtrar por agente"><option value="todos">Todos os agentes</option>${agents.map((k) => `<option value="${k}">${AGENTS[k]}</option>`).join('')}</select>` : ''}
+        ${agents.length > 1 ? `<select class="input" id="ia-filter" aria-label="Filtrar por agente"><option value="todos">Todos os agentes</option>${agents.map((k) => `<option value="${k}">${agentName(k)}</option>`).join('')}</select>` : ''}
         <div id="ia-chats" class="ia-chats"></div>
       </aside>
       <section class="ia-chat card">

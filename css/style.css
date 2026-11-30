@@ -1491,3 +1491,12 @@ body::after {
 .meet-pop .btn svg { width: 16px; height: 16px; }
 .login .forgot { display: block; margin: 14px auto 0; background: none; border: 0; color: var(--muted); font-size: 13.5px; text-decoration: underline; cursor: pointer; }
 .login .forgot:hover { color: var(--white); }
+
+/* Configurações: funções */
+.cfg-roles { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.cfg-role-i { position: relative; padding: 12px 44px 12px 14px; display: grid; gap: 2px; }
+.cfg-role-i b { font-weight: 500; }
+.cfg-role-i small { color: var(--muted); font-size: 12px; }
+.cfg-role-i .icon-btn { position: absolute; right: 6px; top: 50%; translate: 0 -50%; width: 32px; height: 32px; }
+.cfg-role-new { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.cfg-role-new .input { flex: 1; min-width: 220px; }

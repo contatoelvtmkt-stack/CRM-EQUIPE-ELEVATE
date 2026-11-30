@@ -500,7 +500,7 @@ export function newTaskSheet(pre = {}, onDone) {
   openSheet(`
     <div class="sheet-head"><h2>${editing ? 'Editar tarefa' : 'Nova tarefa'}</h2><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
     <form id="tf">
-      <div class="field"><label for="tf-title">O que precisa ser feito?</label><input class="input" id="tf-title" name="title" required maxlength="140" value="${esc(t.title)}" placeholder="Ex.: Carrossel de dezembro"></div>
+      <div class="field"><label for="tf-title">O que precisa ser feito?</label><input class="input" id="tf-title" name="title" required maxlength="140" value="${esc(t.title)}" placeholder="[DATA DE POSTAGEM] CARD &quot;NÚMERO DO CARD&quot; - &quot;NOME DA EMPRESA&quot; (&quot;TEMA DA ARTE&quot;)"></div>
       <div class="field"><label for="tf-client">Cliente</label>
         <select class="input" id="tf-client" name="client_id"><option value="">Sem cliente / interno</option>
           ${activeClients.map((c) => `<option value="${c.id}" ${t.client_id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}

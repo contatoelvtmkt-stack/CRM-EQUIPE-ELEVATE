@@ -153,3 +153,43 @@ body:has(.rep-view) .sheet { z-index: 67; }
 @keyframes elvt-float { 0%, 100% { box-shadow: 0 14px 34px rgba(0,0,0,.55); } 50% { box-shadow: 6px 22px 44px rgba(0,0,0,.7); } }
 @media print { .rk, .rchart, .rbox { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .rk, .rchart, .rbox { animation: none; } }
+
+/* PDF direto: palco fora da tela e aviso de progresso */
+.pdf-stage { position: fixed; left: -20000px; top: 0; width: 1123px; z-index: -1; pointer-events: none; }
+.pdf-stage .rep-page { transform: none !important; box-shadow: none; margin: 0 0 20px; }
+.pdf-stage *, .pdf-stage *::before, .pdf-stage *::after { animation: none !important; transition: none !important; }
+.pdf-progress { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9999; display: flex; align-items: center; gap: 10px; padding: 12px 18px; background: #181818; color: #e5e5e5; border: 1px solid #cc0000; box-shadow: 0 12px 34px rgba(0,0,0,.5); font-family: 'Glancyr', system-ui, sans-serif; font-size: 14px; }
+.pdf-progress i { width: 14px; height: 14px; border: 2px solid #3a3a3a; border-top-color: #cc0000; border-radius: 50%; animation: pdfspin .8s linear infinite; }
+@keyframes pdfspin { to { transform: rotate(360deg); } }
+
+/* seta da Elevate (mesma direção da logo) quando a prévia do post não carrega */
+.rp-img { background-image: url('../assets/img/seta-logo.svg'); background-size: 22px; }
+.runav img { transform: none; width: 22px; }
+
+/* ---------- Relatório no celular: página corrida, sem miniaturas ---------- */
+.rep-m .rep-fit { width: auto !important; height: auto !important; margin: 0 0 14px; }
+.rep-m .rep-page { width: auto; height: auto; transform: none !important; padding: 20px 14px 14px; overflow: visible; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+.rep-m .rh { flex-direction: column; align-items: flex-start; gap: 12px; }
+.rep-m .rh h1 { font-size: 22px; }
+.rep-m .rh-c > img, .rep-m .rh-c > b { width: 46px; height: 46px; }
+.rep-m .rh-p { width: 100%; justify-content: space-between; gap: 10px; }
+.rep-m .rh-p span { font-size: 12px; }
+.rep-m .rh-p img { width: 70px; }
+.rep-m .rbody, .rep-m .rbody.ig1, .rep-m .rbody.ads, .rep-m .rbody.fb, .rep-m .rbody.one { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; }
+.rep-m .rkpis, .rep-m .rkpis.k4, .rep-m .rkpis.k3, .rep-m .rkpis.k2 { grid-template-columns: 1fr 1fr; }
+.rep-m .rk { min-height: 0; }
+.rep-m .rk b { font-size: 23px; }
+.rep-m .rk small { font-size: 10px; }
+.rep-m .rposts, .rep-m .rposts.k2 { grid-template-columns: 1fr; }
+.rep-m .rposts.rlist { grid-template-columns: 1fr; }
+.rep-m .rposts.rlist .rp { height: auto; }
+.rep-m .rposts.rlist .rp-img { width: 110px; }
+.rep-m .rp-c { font-size: 12px; }
+.rep-m .rp-s b { font-size: 14px; }
+.rep-m .rp-s span { font-size: 10px; }
+.rep-m .rlist2 li { font-size: 14px; }
+.rep-m .rtable { display: block; overflow-x: auto; white-space: nowrap; }
+.rep-m .runav { padding: 20px; }
+.rep-m .rf { flex-direction: column; gap: 4px; }
+.rep-m .rep-pages { justify-content: stretch; grid-template-columns: minmax(0, 1fr); gap: 0; }
+.rep-m .rep-page, .rep-m .rbody > * { min-width: 0; }

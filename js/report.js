@@ -81,7 +81,7 @@ function header(d, title, icon) {
   </header>`;
 }
 const footer = (d, page, total) => `<footer class="rf"><span>Relatório gerado pelo CRM Elevate em ${fmtDate(d.generated_at)} · comparação com ${fmtDate(d.prev.since)} a ${fmtDate(d.prev.until)}</span><span>${String(page).padStart(2, '0')}/${String(total).padStart(2, '0')}</span></footer>`;
-const unavailable = (msg) => `<div class="runav"><img src="assets/img/seta.svg" alt=""><p>${esc(msg)}</p></div>`;
+const unavailable = (msg) => `<div class="runav"><img src="assets/img/seta-logo.svg" alt=""><p>${esc(msg)}</p></div>`;
 
 // ---------------------------------------------------------------------
 export function renderReport(d) {

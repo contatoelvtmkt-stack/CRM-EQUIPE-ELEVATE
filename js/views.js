@@ -1,4 +1,5 @@
 import { pushCard, bindPushCard } from './push.js';
+import { downloadPdf } from './pdf.js';
 import { renderReport, periodLabel } from './report.js';
 import { clientRow, clientSheet, goalsCard } from './admin.js';
 import { api, todayBR, addDays, dominantColor } from './api.js';
@@ -1124,7 +1125,8 @@ export function openReport(r, onClose) {
   document.body.style.overflow = 'hidden';
   const fit = () => {
     const w = el.querySelector('.rep-scroll').clientWidth - 2 * parseInt(getComputedStyle(document.documentElement).getPropertyValue('--gutter') || 16, 10);
-    el.style.setProperty('--s', Math.min(1, w / 1123).toFixed(4));
+    el.classList.toggle('rep-m', w < 760);
+    el.style.setProperty('--s', w < 760 ? '1' : Math.min(1, w / 1123).toFixed(4));
   };
   fit(); window.addEventListener('resize', fit);
   const close = () => { window.removeEventListener('resize', fit); el.remove(); document.body.style.overflow = ''; onClose && onClose(); };
@@ -1134,16 +1136,5 @@ export function openReport(r, onClose) {
   const del = el.querySelector('[data-del]');
   if (del) del.onclick = async () => { if (!confirm('Excluir este relatório?')) return; try { await api.deleteReport(r.id); toast('Relatório excluído.'); close(); } catch (er) { toast(er.message); } };
   el.querySelector('[data-share]').onclick = () => reportShareSheet(r);
-  el.querySelector('[data-pdf]').onclick = async () => {
-    const pr = $('#print-root');
-    pr.innerHTML = renderReport(d);
-    // espera as imagens antes de abrir a impressão
-    await Promise.all([...pr.querySelectorAll('img')].map((img) => (img.complete ? null : new Promise((res) => { img.onload = img.onerror = res; setTimeout(res, 4000); }))));
-    const prevTitle = document.title;
-    document.title = `Relatório ${d.client.name} - ${periodLabel(d.since, d.until)}`;
-    toast('Na janela de impressão, escolha "Salvar como PDF".');
-    const done = () => { document.title = prevTitle; pr.innerHTML = ''; };
-    window.addEventListener('afterprint', done, { once: true });
-    setTimeout(() => window.print(), 300);
-  };
+  el.querySelector('[data-pdf]').onclick = () => downloadPdf(renderReport(d), `Relatório ${d.client.name} - ${periodLabel(d.since, d.until)}`);
 }

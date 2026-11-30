@@ -2,6 +2,7 @@
 import { api, todayBR, addDays, dominantColor } from './api.js';
 import { I, state, isManager, hasPerm, $, esc, toast, openSheet, busy, emptyBox, ago, countUp, clientColor } from './ui.js';
 import { contaAzul, finContaAzul, CA_LOGO } from './contaazul.js';
+import { downloadPdf } from './pdf.js';
 
 const view = () => $('#view');
 const isAdmin = () => state.me?.role === 'admin';
@@ -576,13 +577,7 @@ async function financePdf(r, list, names) {
       ${chunk.map((e) => `<tr><td>${fmtD(e.paid_at || e.due_date)}</td><td>${esc(e.description)}</td><td>${esc(names[e.client_id] || '')}</td><td>${esc(e.category)}</td><td>${e.status === 'pago' ? 'Pago' : e.kind === 'custo' ? 'A pagar' : 'A receber'}</td><td style="text-align:right;${e.kind === 'custo' ? 'color:#ff4d4d' : ''}">${e.kind === 'custo' ? '−' : ''}${brl(e.amount)}</td></tr>`).join('') || '<tr><td colspan="6">Nenhum lançamento.</td></tr>'}
       </tbody></table></div>${foot(p + 2)}</section>`;
   }
-  const pr = $('#print-root');
-  pr.innerHTML = html;
-  const prevTitle = document.title;
-  document.title = `Financeiro Elevate ${fmtD(r[0])} a ${fmtD(r[1])}`;
-  window.addEventListener('afterprint', () => { document.title = prevTitle; pr.innerHTML = ''; }, { once: true });
-  toast('Na janela de impressão, escolha "Salvar como PDF".');
-  setTimeout(() => window.print(), 300);
+  await downloadPdf(html, `Financeiro Elevate ${fmtD(r[0])} a ${fmtD(r[1])}`);
 }
 
 export { goalSheet };

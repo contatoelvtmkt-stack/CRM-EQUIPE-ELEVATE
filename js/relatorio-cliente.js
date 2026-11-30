@@ -2,6 +2,7 @@
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { renderReport, periodLabel } from './report.js';
 import { api } from './api.js';
+import { downloadPdf } from './pdf.js';
 
 const qs = new URLSearchParams(location.search);
 const TOKEN = (qs.get('t') || '').trim();
@@ -89,18 +90,13 @@ function render(res) {
     ${fb.html}`;
   fb.bind();
   const fit = () => {
-    const w = $('.rc-pages').clientWidth;
-    $('.rc-pages').style.setProperty('--s', Math.min(1, w / 1123).toFixed(4));
+    const box = $('.rc-pages'); const w = box.clientWidth;
+    // no celular, o relatório vira uma página corrida, com letras no tamanho normal
+    box.classList.toggle('rep-m', w < 760);
+    box.style.setProperty('--s', w < 760 ? '1' : Math.min(1, w / 1123).toFixed(4));
   };
   fit(); window.addEventListener('resize', fit);
-  $('#pdf').onclick = async () => {
-    const pr = $('#print-root');
-    pr.innerHTML = renderReport(d);
-    await Promise.all([...pr.querySelectorAll('img')].map((img) => (img.complete ? null : new Promise((r) => { img.onload = img.onerror = r; setTimeout(r, 4000); }))));
-    window.addEventListener('afterprint', () => { pr.innerHTML = ''; }, { once: true });
-    toast('Na janela de impressão, escolha "Salvar como PDF".');
-    setTimeout(() => window.print(), 300);
-  };
+  $('#pdf').onclick = () => downloadPdf(renderReport(d), `Relatório ${d.client?.name || ''} - ${periodLabel(d.since, d.until)}`);
 }
 
 function statusScreen(kind) {

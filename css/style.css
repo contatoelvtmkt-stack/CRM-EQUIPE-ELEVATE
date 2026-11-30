@@ -35,12 +35,8 @@ body {
   -webkit-tap-highlight-color: transparent;
   overflow-x: hidden;
 }
-/* brilho vermelho no topo da página, como nas referências */
-body::before {
-  content: ''; position: fixed; inset: -20vh -10vw auto; height: 70vh; pointer-events: none; z-index: 0;
-  background: radial-gradient(60% 55% at 50% 0%, rgba(204,0,0,.22), transparent 70%);
-  animation: breathe 7s ease-in-out infinite;
-}
+/* o fundo é só a textura da Elevate (sem brilho vermelho por cima) */
+body::before { content: none; }
 @keyframes breathe { 50% { opacity: .55; transform: translateY(-3%); } }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; }
@@ -67,16 +63,16 @@ strong, b, .md { font-weight: 500; }
 
 /* ---------- Superfícies ---------- */
 .card {
-  position: relative; background: linear-gradient(160deg, #232323 0%, #1a1a1a 60%, #171717 100%);
-  border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 10px 30px rgba(0,0,0,.25);
+  position: relative; background: #151515;
+  border: 1px solid var(--line); box-shadow: 0 12px 32px rgba(0,0,0,.45);
 }
 .card.glow::after {
   content: ''; position: absolute; inset: -1px; pointer-events: none;
-  background: radial-gradient(70% 90% at 100% 0%, rgba(204,0,0,.28), transparent 60%);
+  background: none;
 }
 .card.glow-b::after {
   content: ''; position: absolute; inset: -1px; pointer-events: none;
-  background: radial-gradient(80% 70% at 50% 120%, rgba(204,0,0,.35), transparent 65%);
+  background: none;
 }
 .hero {
   position: relative; overflow: hidden; padding: 20px 64px 20px 20px; color: var(--black);
@@ -666,7 +662,7 @@ body.is-dragging .chips button.drop-on { border-style: solid; }
 .month-nav b { font-weight: 500; font-size: 17px; }
 .fin-k .kpi b { font-size: 22px; letter-spacing: -.4px; }
 .fin-k .kpi .k-sub { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; }
-.fin-k .accent-k { border-color: var(--red); background: linear-gradient(160deg, rgba(204,0,0,.25), #1a1a1a 70%); }
+.fin-k .accent-k { border-color: var(--red); background: #151515; }
 .kpis.k5 { grid-template-columns: 1fr 1fr; }
 .kpis.k5 > :first-child { grid-column: 1 / -1; }
 .fbars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; height: 170px; margin-top: 14px; align-items: end; border-bottom: 1px solid var(--line); padding-bottom: 22px; }
@@ -869,7 +865,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=datetime-local]::-webk
 [data-theme=light] .msg.mine .bubble-m { color: #fff; }
 [data-theme=light] .overlay { background: rgba(30,30,30,.35); }
 [data-theme=light] .sheet { box-shadow: -20px 0 60px rgba(0,0,0,.12); }
-[data-theme=light] .card { background: linear-gradient(160deg, #ffffff 0%, #fbfbfb 60%, #f7f7f7 100%); box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05); }
+[data-theme=light] .card { background: #ffffff; box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 10px 28px rgba(0,0,0,.08); }
 [data-theme=light] .card.glow::before, [data-theme=light] .glow::before { opacity: .45; }
 [data-theme=light] .hero, [data-theme=light] .card-w { box-shadow: 0 16px 40px rgba(0,0,0,.18); }
 [data-theme=light] .bar { background: rgba(255,255,255,.16); }
@@ -886,7 +882,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=datetime-local]::-webk
 [data-theme=light] .jer-wrap, [data-theme=light] .overlay.m-center { background: rgba(30,30,30,.35); }
 [data-theme=light] .sheet.m-center { box-shadow: 0 30px 90px rgba(0,0,0,.18); }
 [data-theme=light] .kcol { background: rgba(255,255,255,.6); }
-[data-theme=light] .fin-k .accent-k { background: linear-gradient(160deg, rgba(204,0,0,.12), #ffffff 70%); }
+[data-theme=light] .fin-k .accent-k { background: #ffffff; }
 [data-theme=light] .stars-mini.dark i { color: rgba(255,255,255,.25); }
 [data-theme=light] .nav { background: linear-gradient(180deg, rgba(255,255,255,.88), rgba(250,250,250,.98)); }
 [data-theme=light] .hero { background: #181818 url('../assets/img/bg-preto.jpg') center / cover; }
@@ -1465,3 +1461,12 @@ button:hover > .ico, .on > .ico { background: color-mix(in srgb, var(--ic) 26%, 
 .push-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .push-acts:empty { display: none; }
 .jer .jer-push { display: block; margin: 14px auto 0; font-size: 13px; color: var(--muted); background: none; border: 0; cursor: pointer; text-decoration: underline; }
+
+/* cartões de números (como no relatório): sombra suave que se mexe devagar */
+.kpi.card, .stats3.card, .card.glow, .card.glow-b, .vg-today, .goal { animation: elvt-float 7s ease-in-out infinite; }
+.kpi.card:nth-child(2n), .goal:nth-child(2n) { animation-delay: -2.3s; }
+.kpi.card:nth-child(3n), .goal:nth-child(3n) { animation-delay: -4.6s; }
+@keyframes elvt-float { 0%, 100% { box-shadow: 0 12px 32px rgba(0,0,0,.45); } 50% { box-shadow: 6px 20px 42px rgba(0,0,0,.62); } }
+[data-theme=light] .kpi.card, [data-theme=light] .stats3.card, [data-theme=light] .card.glow, [data-theme=light] .goal { animation-name: elvt-float-l; }
+@keyframes elvt-float-l { 0%, 100% { box-shadow: 0 10px 28px rgba(0,0,0,.08); } 50% { box-shadow: 6px 18px 38px rgba(0,0,0,.14); } }
+@media (prefers-reduced-motion: reduce) { .kpi.card, .stats3.card, .card.glow, .card.glow-b, .vg-today, .goal { animation: none; } }

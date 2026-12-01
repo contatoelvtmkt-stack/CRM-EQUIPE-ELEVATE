@@ -1500,3 +1500,11 @@ body::after {
 .cfg-role-i .icon-btn { position: absolute; right: 6px; top: 50%; translate: 0 -50%; width: 32px; height: 32px; }
 .cfg-role-new { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .cfg-role-new .input { flex: 1; min-width: 220px; }
+
+/* iPhone com o CRM instalado na tela de início: o conteúdo começa abaixo do relógio/bateria
+   e uma faixa sólida cobre o que rola por baixo da barra de status */
+.app { padding-top: env(safe-area-inset-top, 0px); }
+.app::before { content: ''; position: fixed; left: 0; right: 0; top: 0; height: env(safe-area-inset-top, 0px); background: #0c0c0c; z-index: 95; pointer-events: none; }
+[data-theme=light] .app::before { background: #f3f3f3; }
+.rep-view { padding-top: env(safe-area-inset-top, 0px); }
+.meet-pop { top: calc(16px + env(safe-area-inset-top, 0px)); }

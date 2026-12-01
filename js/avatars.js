@@ -4,16 +4,17 @@ const shine = (x, y) => `<rect x="${x}" y="${y}" width="2.4" height="2.4" fill="
 const eyes = (y = 46, d = 13, r = 4.5) => E(50 - d, y, r) + E(50 + d, y, r) + shine(50 - d + 0.5, y - 3) + shine(50 + d + 0.5, y - 3);
 
 const A = {
-  capivara: {
-    nome: 'Capivara', bg: '#cc0000',
-    svg: `<rect x="22" y="22" width="12" height="10" fill="#6b4a32"/><rect x="66" y="22" width="12" height="10" fill="#6b4a32"/>
-      <rect x="20" y="28" width="60" height="58" fill="#9a6b47"/>
-      <rect x="28" y="58" width="44" height="28" fill="#7d5538"/>
-      ${E(37, 45, 3.5)}${E(63, 45, 3.5)}
-      <rect x="33" y="40" width="9" height="3" fill="#7d5538"/><rect x="58" y="40" width="9" height="3" fill="#7d5538"/>
-      <rect x="38" y="64" width="6" height="4" fill="#3d2a1c"/><rect x="56" y="64" width="6" height="4" fill="#3d2a1c"/>
-      <rect x="44" y="76" width="12" height="3" fill="#3d2a1c"/>
-      <rect x="40" y="10" width="20" height="9" fill="#e5e5e5"/><rect x="47" y="6" width="6" height="6" fill="#cc0000"/>`
+  alce: {
+    nome: 'Alce', bg: '#cc0000',
+    svg: `<g transform="translate(50 52) scale(.8) translate(-50 -50)"><rect x="6" y="14" width="22" height="9" fill="#e3c99a"/><rect x="6" y="5" width="6" height="11" fill="#e3c99a"/><rect x="15" y="3" width="6" height="12" fill="#e3c99a"/><rect x="24" y="8" width="6" height="16" fill="#e3c99a"/>
+      <rect x="72" y="14" width="22" height="9" fill="#e3c99a"/><rect x="88" y="5" width="6" height="11" fill="#e3c99a"/><rect x="79" y="3" width="6" height="12" fill="#e3c99a"/><rect x="70" y="8" width="6" height="16" fill="#e3c99a"/>
+      <rect x="18" y="26" width="10" height="8" fill="#5a3a24"/><rect x="72" y="26" width="10" height="8" fill="#5a3a24"/>
+      <rect x="26" y="22" width="48" height="44" fill="#7a5132"/>
+      <rect x="32" y="52" width="36" height="34" fill="#5a3a24"/>
+      ${E(38, 42, 4)}${E(62, 42, 4)}${shine(38.5, 39)}${shine(62.5, 39)}
+      <rect x="38" y="72" width="6" height="5" fill="#2a1a10"/><rect x="56" y="72" width="6" height="5" fill="#2a1a10"/>
+      <rect x="44" y="81" width="12" height="3" fill="#2a1a10"/>
+      <rect x="45" y="86" width="10" height="8" fill="#5a3a24"/></g>`
   },
   preguica: {
     nome: 'Preguiça', bg: '#e5e5e5',
@@ -126,14 +127,14 @@ const A = {
 
 // cor do "corpo" de cada bicho na corrida do ranking
 const BODY = {
-  capivara: '#9a6b47', preguica: '#8c7b6b', gato: '#e8913a', cachorro: '#c9965e', coruja: '#5d4a7c', sapo: '#5fa047',
+  alce: '#7a5132', preguica: '#8c7b6b', gato: '#e8913a', cachorro: '#c9965e', coruja: '#5d4a7c', sapo: '#5fa047',
   panda: '#f4f4f4', raposa: '#d9531e', pinguim: '#2a3442', porco: '#f2aab6', urso: '#8a5d3a', polvo: '#cc0000'
 };
 
 // Bichinho correndo: corpo + pernas animadas + cabeça do avatar escolhido
 export function runnerSVG(key, size = 64) {
-  const a = A[key] || A.capivara;
-  const c = BODY[key] || '#9a6b47';
+  const a = A[key] || A.alce;
+  const c = BODY[key === 'capivara' ? 'alce' : key] || '#7a5132';
   return `<svg class="runner-svg" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true">
     <g class="r-legs-back"><rect class="leg l1" x="30" y="72" width="9" height="22" fill="${c}" style="filter:brightness(.7)"/><rect class="leg l2" x="58" y="72" width="9" height="22" fill="${c}" style="filter:brightness(.7)"/></g>
     <rect x="22" y="56" width="52" height="24" fill="${c}"/>
@@ -179,10 +180,11 @@ export const TURTLE_SVG = `<svg class="turtle" viewBox="0 0 40 24" width="30" he
   <rect class="t-leg a" x="11" y="16" width="4" height="5" fill="#8cc46f"/><rect class="t-leg b" x="23" y="16" width="4" height="5" fill="#8cc46f"/><rect x="5" y="10" width="4" height="3" fill="#8cc46f"/>
 </svg>`;
 
-export const AVATARS = Object.keys(A);
-export const avatarName = (k) => (A[k] || A.capivara).nome;
+A.capivara = A.alce; // quem tinha a capivara agora aparece como alce
+export const AVATARS = Object.keys(A).filter((k) => k !== 'capivara');
+export const avatarName = (k) => (A[k] || A.alce).nome;
 export function avatarSVG(key, size = 40) {
-  const a = A[key] || A.capivara;
+  const a = A[key] || A.alce;
   return `<svg class="avatar" width="${size}" height="${size}" viewBox="0 0 100 100" role="img" aria-label="${a.nome}">
     <rect width="100" height="100" fill="${a.bg}"/>${a.svg}</svg>`;
 }

@@ -1581,3 +1581,7 @@ begin
   end if;
   update public.profiles set name = p_name, role = p_role where id = p_id;
 end $$;
+
+-- ---------- Avatar: a capivara virou alce ----------
+alter table public.profiles alter column avatar set default 'alce';
+update public.profiles set avatar = 'alce' where avatar = 'capivara';

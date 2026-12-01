@@ -113,7 +113,7 @@ export const isReviewer = (u = state.me) => hasPerm('reviewer', u);
 export const FEATURE_DEFAULTS = { lembrete_jeremias: true, lembrete_min: 120, alerta_saldo: true, ranking: true, publicacao_auto: true, chat_midia: true, ia_jeremias: true };
 export const feature = (k) => (state.settings?.features?.[k] ?? FEATURE_DEFAULTS[k]);
 export const menuHidden = (tab, u = state.me) => !!u && u.role !== 'admin' && (state.settings?.menus?.[u.role] || []).includes(tab);
-export const person = (id) => state.people.find((x) => x.id === id) || { name: '—', avatar: 'capivara', role: 'pendente' };
+export const person = (id) => state.people.find((x) => x.id === id) || { name: '—', avatar: 'alce', role: 'pendente' };
 export const clientName = (id) => state.clients.find((c) => c.id === id)?.name || '';
 
 // ---------------------------------------------------------------------

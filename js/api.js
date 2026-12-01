@@ -398,7 +398,7 @@ function demoApi() {
   const now = Date.now();
   const iso = (msAgo) => new Date(now - msAgo).toISOString();
   const people = [
-    { id: 'u1', name: 'Isaac Silva', role: 'admin', avatar: 'capivara', stars: 12, email: 'admin@elevate.com', active: true },
+    { id: 'u1', name: 'Isaac Silva', role: 'admin', avatar: 'alce', stars: 12, email: 'admin@elevate.com', active: true },
     { id: 'u2', name: 'Marina Costa', role: 'gestora', avatar: 'coruja', stars: 18, email: 'gestora@elevate.com', active: true },
     { id: 'u3', name: 'Lucas Lima', role: 'designer_editor', avatar: 'gato', stars: 9, email: 'designer@elevate.com', active: true },
     { id: 'u4', name: 'Bia Rocha', role: 'designer_editor', avatar: 'raposa', stars: 15, email: 'editor@elevate.com', active: true },
@@ -724,7 +724,7 @@ function demoApi() {
       return wait(me);
     },
     async removePhoto() { me.photo_url = null; return wait(me); },
-    async createMember({ name, email, role }) { people.push({ id: uid(), name, email, role, avatar: 'capivara', stars: 0, active: true }); },
+    async createMember({ name, email, role }) { people.push({ id: uid(), name, email, role, avatar: 'alce', stars: 0, active: true }); },
     async setMember(id, name, role) { Object.assign(people.find((k) => k.id === id), { name, role }); },
     async clients() { return wait(clients.filter((c) => !c.removed_at)); },
     async createClient(name) { const c = { id: uid(), name, active: true }; clients.push(c); return wait(c); },

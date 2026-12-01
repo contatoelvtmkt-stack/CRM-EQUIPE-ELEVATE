@@ -1585,3 +1585,7 @@ end $$;
 -- ---------- Avatar: a capivara virou alce ----------
 alter table public.profiles alter column avatar set default 'alce';
 update public.profiles set avatar = 'alce' where avatar = 'capivara';
+
+-- ---------- Anexos: arquivos de até 150 MB (vídeos das tarefas) ----------
+-- Também é preciso subir o limite geral em Storage → Settings (no plano gratuito do Supabase o máximo é 50 MB).
+update storage.buckets set file_size_limit = 157286400 where id = 'anexos';

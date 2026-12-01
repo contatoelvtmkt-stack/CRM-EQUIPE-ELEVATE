@@ -84,6 +84,33 @@ export async function toJpegIfNeeded(file) {
 // ---------------------------------------------------------------------
 function supabaseApi() {
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  // envio de arquivos: até 6 MB vai direto; acima disso vai em partes (aguenta vídeos grandes e internet instável)
+  const MAX_UPLOAD = 150 * 1024 * 1024;
+  const loadTus = () => window.tus ? Promise.resolve() : new Promise((ok2, fail) => {
+    const sc = document.createElement('script'); sc.src = 'js/vendor/tus.min.js'; sc.onload = ok2; sc.onerror = () => fail(new Error('Não foi possível carregar o envio de arquivos grandes.')); document.head.appendChild(sc);
+  });
+  async function upAnexo(path, file, onProgress) {
+    if (file.size > MAX_UPLOAD) throw new Error(`${file.name} passa de 150 MB.`);
+    if (file.size <= 6 * 1024 * 1024) { ok(await sb.storage.from('anexos').upload(path, file, { contentType: file.type || undefined })); onProgress && onProgress(1); return; }
+    await loadTus();
+    const token = (await sb.auth.getSession()).data.session?.access_token;
+    await new Promise((resolve, reject) => {
+      const up = new window.tus.Upload(file, {
+        endpoint: `${SUPABASE_URL}/storage/v1/upload/resumable`,
+        retryDelays: [0, 2000, 5000, 10000, 20000],
+        headers: { authorization: `Bearer ${token}`, apikey: SUPABASE_KEY, 'x-upsert': 'false' },
+        uploadDataDuringCreation: true, removeFingerprintOnSuccess: true, chunkSize: 6 * 1024 * 1024,
+        metadata: { bucketName: 'anexos', objectName: path, contentType: file.type || 'application/octet-stream', cacheControl: '3600' },
+        onError: (e) => {
+          const m = String(e?.originalResponse?.getBody?.() || e.message || e);
+          reject(new Error(/exceeded|too large|413|maximum allowed size/i.test(m) ? `${file.name} é maior que o limite do Supabase. Aumente o limite de tamanho no Storage (ver instruções).` : `Falha ao enviar ${file.name}: ${m.slice(0, 160)}`));
+        },
+        onProgress: (sent, total) => onProgress && onProgress(sent / total),
+        onSuccess: resolve
+      });
+      up.findPreviousUploads().then((prev) => { if (prev.length) up.resumeFromPreviousUpload(prev[0]); up.start(); });
+    });
+  }
   let uid = null;
   const getUid = async () => uid || (uid = (await sb.auth.getUser()).data.user?.id);
   return {
@@ -214,7 +241,7 @@ function supabaseApi() {
     async aiUpload(file) {
       const f = file.type.startsWith('image/') ? await toJpegIfNeeded(file) : file;
       const path = `ia/${await getUid()}/${Date.now()}-${safeName(f.name || 'arquivo')}`;
-      ok(await sb.storage.from('anexos').upload(path, f, { contentType: f.type || undefined }));
+      await upAnexo(path, f);
       return { url: sb.storage.from('anexos').getPublicUrl(path).data.publicUrl, mime: f.type, name: f.name };
     },
     async aiSend(body) {
@@ -260,10 +287,10 @@ function supabaseApi() {
     async updateClient(id, patch) { return ok(await sb.from('clients').update(patch).eq('id', id).select().single()); },
     async attachments(rootId) { return ok(await sb.from('task_attachments').select('*').eq('root_id', rootId).order('created_at')); },
     async addLink(rootId, url, name) { return ok(await sb.from('task_attachments').insert({ root_id: rootId, kind: 'link', url, name: name || url }).select().single()); },
-    async addFile(rootId, original) {
+    async addFile(rootId, original, onProgress) {
       const file = await toJpegIfNeeded(original);
       const path = `${rootId}/${Date.now()}-${safeName(file.name)}`;
-      ok(await sb.storage.from('anexos').upload(path, file, { contentType: file.type || undefined }));
+      await upAnexo(path, file, onProgress);
       return ok(await sb.from('task_attachments').insert({ root_id: rootId, kind: 'file', path, name: file.name }).select().single());
     },
     async fileUrl(path) { return sb.storage.from('anexos').getPublicUrl(path).data.publicUrl; },
@@ -376,7 +403,7 @@ function supabaseApi() {
         const f = file.type.startsWith('image/') ? await toJpegIfNeeded(file) : file;
         media_kind = f.type.startsWith('video/') ? 'video' : 'image';
         media_path = `chat/${await getUid()}/${Date.now()}-${safeName(f.name || 'arquivo')}`;
-        ok(await sb.storage.from('anexos').upload(media_path, f, { contentType: f.type || undefined }));
+        await upAnexo(media_path, f);
       }
       return ok(await sb.from('messages').insert({ body: body || '', media_path, media_kind }).select().single());
     },

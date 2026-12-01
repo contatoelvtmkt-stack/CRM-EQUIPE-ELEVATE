@@ -91,9 +91,10 @@ async function attachmentsBlock(root, rootId, onLoad) {
   $('#att-file-in', root).onchange = async (e) => {
     const files = [...e.target.files]; e.target.value = '';
     for (const file of files) {
-      if (file.size > 50 * 1024 * 1024) { toast(`${file.name} passa de 50 MB.`); continue; }
+      if (file.size > 150 * 1024 * 1024) { toast(`${file.name} passa de 150 MB.`); continue; }
       toast(`Enviando ${file.name}…`);
-      try { await api.addFile(rootId, file); } catch (er) { toast(er.message); }
+      let last = -1;
+      try { await api.addFile(rootId, file, (p) => { const n = Math.floor(p * 10); if (n !== last && file.size > 6e6) { last = n; toast(`Enviando ${file.name}… ${Math.round(p * 100)}%`); } }); toast(`${file.name} enviado.`); } catch (er) { toast(er.message); }
     }
     draw();
   };
@@ -575,7 +576,7 @@ export function newTaskSheet(pre = {}, onDone) {
     };
     if (!editing) {
       $('#q-link', root).onclick = () => { const u = prompt('Cole o link (Drive, Figma, Canva…):'); if (u) { queue.links.push(/^https?:\/\//i.test(u) ? u.trim() : `https://${u.trim()}`); drawQ(); } };
-      $('#q-file', root).onchange = (e) => { queue.files.push(...[...e.target.files].filter((f) => f.size <= 50 * 1024 * 1024)); e.target.value = ''; drawQ(); };
+      $('#q-file', root).onchange = (e) => { const all = [...e.target.files]; if (all.some((f) => f.size > 150 * 1024 * 1024)) toast('Arquivos acima de 150 MB foram ignorados.'); queue.files.push(...all.filter((f) => f.size <= 150 * 1024 * 1024)); e.target.value = ''; drawQ(); };
       $('#q-list', root).onclick = (e) => {
         const l = e.target.closest('[data-ql]'); if (l) { queue.links.splice(+l.dataset.ql, 1); drawQ(); }
         const f = e.target.closest('[data-qf]'); if (f) { queue.files.splice(+f.dataset.qf, 1); drawQ(); }

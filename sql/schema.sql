@@ -22,8 +22,8 @@ alter table public.profiles add column if not exists removed_at timestamptz;
 -- cargos: designer e editor viraram um só ("Designer / Editor")
 alter table public.profiles drop constraint if exists profiles_role_check;
 update public.profiles set role = 'designer_editor' where role in ('designer', 'editor');
-alter table public.profiles add constraint profiles_role_check
-  check (role in ('pendente','admin','gestora','designer_editor','social_media','trafego'));
+-- funções: as padrão e as criadas pelo administrador (ver "Funções personalizadas" mais abaixo)
+alter table public.profiles add constraint profiles_role_check check (role ~ '^[a-z][a-z0-9_]{1,39}$');
 
 -- ---------- Clientes --------------------------------------------------
 create table if not exists public.clients (
@@ -718,7 +718,7 @@ create index if not exists events_start on public.events (starts_at);
 create table if not exists public.ai_chats (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null references public.profiles(id) on delete cascade default auth.uid(),
-  agent      text not null check (agent in ('admin','gestora','designer_editor','social_media','trafego')),
+  agent      text not null check (agent ~ '^[a-z][a-z0-9_]{1,39}$'),
   title      text not null default 'Nova conversa',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

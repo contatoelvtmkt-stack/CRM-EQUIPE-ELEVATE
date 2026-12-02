@@ -146,6 +146,7 @@ function supabaseApi() {
     },
     async pipeline() { return ok(await sb.from('pipeline').select('*').order('stage_at', { ascending: false }).limit(1000)); },
     async createTask(t) { return ok(await sb.from('tasks').insert(t).select().single()); },
+    async reorderBoard(roots) { ok(await sb.rpc('reorder_board', { p_roots: roots })); },
     async duplicateTask(t) {
       // nova tarefa com os mesmos dados, checklist (desmarcado) e anexos; começa em "A fazer", hoje
       const copy = ok(await sb.from('tasks').insert({
@@ -653,6 +654,7 @@ function demoApi() {
         (!userId || x.assigned_to === userId) && (isRev() || x.assigned_to === me.id)));
     },
     async pipeline() { return wait(latest().filter((x) => isRev() || x.assigned_to === me.id)); },
+    async reorderBoard(roots) { roots.forEach((r, i) => tasks.filter((x) => (x.root_id || x.id) === r).forEach((x) => (x.board_pos = i + 1))); return wait(); },
     async duplicateTask(t) { const n = await this.createTask({ ...t, id: undefined, title: `${t.title} (cópia)`, stage: 'a_fazer' }); n.task_date = todayBR(); return n; },
     async createTask(x) {
       const n = mk(x.title, x.assigned_to || me.id, 'pendente', x.priority, { ...x, created_at: new Date().toISOString(), stage: 'a_fazer' });

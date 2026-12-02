@@ -7,7 +7,7 @@ import { AVATARS, avatarSVG, avatarName, runnerSVG, TURTLE_SVG } from './avatars
 import {
   I, ROLES, STAGES, STAGE, WD, SWATCH, state, isManager, isReviewer, person, clientName, $, esc, firstName, initials,
   dObj, fmtShort, fmtDay, weekStart, sortTasks, summary, saudacao, face, toast, openSheet, countUp, busy, emptyBox, hhmm, ago, isLate
-, theme, feature, rich, fmtBar, PRIOS, clientColor } from './ui.js';
+, theme, feature, rich, fmtBar, PRIOS, clientColor, clientAvatar } from './ui.js';
 import { taskCard, kCard, taskSheet, newTaskSheet } from './tasks.js';
 import { donut, weekBars } from './charts.js';
 import { datasEntre } from './datas.js';
@@ -314,7 +314,13 @@ export async function viewFluxo() {
     const q = norm(state.fluxoQuery);
     const f = items.filter((t) => (!state.fluxoClient || t.client_id === state.fluxoClient) &&
       (!q || norm(`${t.title} ${clientName(t.client_id)} ${person(t.assigned_to).name} ${t.description}`).includes(q)));
-    const by = Object.fromEntries(STAGES.map(([k]) => [k, f.filter((t) => t.stage === k).sort((a, b) => (a.stage_at < b.stage_at ? 1 : -1))]));
+    const ord = (a, b) => {
+      const pa = a.board_pos ?? null, pb = b.board_pos ?? null;
+      if (pa === null && pb === null) return a.stage_at < b.stage_at ? 1 : -1;
+      if (pa === null) return -1; if (pb === null) return 1;
+      return pa - pb;
+    };
+    const by = Object.fromEntries(STAGES.map(([k]) => [k, f.filter((t) => t.stage === k).sort(ord)]));
     const lv = kview() === 'lista';
     $('#kv').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === kview()));
     $('#kb').hidden = lv; $('#kl').hidden = !lv; $('.drag-hint', view()).hidden = lv;
@@ -328,8 +334,8 @@ export async function viewFluxo() {
           const p = person(t.assigned_to);
           const late = t.due_date && t.due_date < today && k !== 'concluido';
           return `<button class="kl-r" data-id="${t.id}"><span class="kl-dot"></span>
-            <span class="kl-t"><span class="kl-title">${esc(t.title)}</span>${t.description ? `<span class="kl-ic" title="Tem detalhes">${I.lines}</span>` : ''}${c ? `<span class="kl-cl" style="--cc:${clientColor(c)}">${esc(c.name)}</span>` : ''}</span>
-            <span class="kl-who" title="${esc(p.name)}">${face(p, 22)}</span>
+            <span class="kl-t"><span class="kl-title">${esc(t.title)}</span>${t.description ? `<span class="kl-ic" title="Tem detalhes">${I.lines}</span>` : ''}${c ? `<span class="kl-cl" style="--cc:${clientColor(c)}">${clientAvatar(c, 16)}${esc(c.name)}</span>` : ''}</span>
+            <span class="kl-who" title="${esc(p.name)}">${face(p, 22)}<span>${esc(firstName(p.name))}</span></span>
             <span class="kl-pr p-${t.priority}" title="Prioridade">${I.flag}<span>${PRIOS[t.priority]}</span></span>
             <span class="kl-due ${late ? 'late' : ''}">${t.due_date ? fmtShort(t.due_date) : '—'}</span></button>`;
         }).join('') || `<p class="muted kl-empty">${q || state.fluxoClient ? 'Nada encontrado.' : 'Nada nesta etapa.'}</p>`}
@@ -369,8 +375,15 @@ export async function viewFluxo() {
   $('#fx-new').onclick = () => newTaskSheet({}, () => viewFluxo());
 
   // ---- arrastar e soltar entre etapas ----
-  const moveTo = async (t, target) => {
-    if (!t || t.stage === target) return;
+  const rootOf = (id) => { const t = items.find((x) => x.id === id); return t ? (t.root_id || t.id) : id; };
+  const reorder = async (ids) => { try { await api.reorderBoard(ids.map(rootOf)); } catch (er) { toast(er.message); } };
+  const moveTo = async (t, target, orderIds) => {
+    if (!t) return;
+    if (t.stage === target) {
+      if (!orderIds) return;
+      orderIds.forEach((id, i) => { const x = items.find((y) => y.id === id); if (x) x.board_pos = i + 1; });
+      draw(); return reorder(orderIds);
+    }
     if (target === 'a_fazer') return toast('"A fazer" é só para o que ainda não foi entregue. Use "Em alteração" para devolver.');
     if (target === 'em_alteracao') return askChange(t);
     const prev = { stage: t.stage, stage_at: t.stage_at };
@@ -378,6 +391,7 @@ export async function viewFluxo() {
     draw();
     try {
       await api.review(t.id, 'mover', '', target);
+      if (orderIds) await reorder(orderIds);
       toast(target === 'agendamento' && t.post_at ? 'Movido e agendado automaticamente.' : `Movido para ${STAGE[target]}.`);
       viewFluxo();
     }
@@ -399,7 +413,7 @@ export async function viewFluxo() {
       });
     };
   });
-  enableDrag($('.page', view()), (id, target) => moveTo(items.find((t) => t.id === id), target));
+  enableDrag($('.page', view()), (id, target, orderIds) => moveTo(items.find((t) => t.id === id), target, orderIds));
 }
 
 // etapas minimizadas do kanban (ficam salvas no navegador)
@@ -424,10 +438,19 @@ const start = () => {
   if (navigator.vibrate) navigator.vibrate(12);
   place(s.x, s.y);
 };
+let ph = null; // linha que mostra onde o cartão vai entrar
 const place = (x, y) => {
   s.ghost.style.transform = `translate(${x - s.dx}px, ${y - s.dy}px) rotate(2.5deg)`;
   const t = targetAt(x, y);
   if (t !== s.over) { s.over?.classList.remove('drop-on'); t?.classList.add('drop-on'); s.over = t; }
+  if (t && t.classList.contains('kcol') && !t.classList.contains('min')) {
+    if (!ph) { ph = document.createElement('div'); ph.className = 'kdrop-ph'; ph.style.height = Math.min(s.card.offsetHeight, 120) + 'px'; }
+    const cards = [...t.querySelectorAll('.kcard:not(.drag-src)')];
+    const before = cards.find((c) => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; });
+    if (before) { if (ph.nextSibling !== before) t.insertBefore(ph, before); }
+    else { const add = t.querySelector('.kadd'); const last = cards[cards.length - 1]; const ref = add || null; if (ph.parentNode !== t || (ref ? ph.nextSibling !== ref : ph !== t.lastElementChild)) { if (ref) t.insertBefore(ph, ref); else if (last) last.after(ph); else t.appendChild(ph); } }
+    t.querySelector('.muted')?.classList.add('kph-hide');
+  } else if (ph?.parentNode) { ph.parentNode.querySelector('.kph-hide')?.classList.remove('kph-hide'); ph.remove(); }
   // rolagem automática perto das bordas
   const sc = document.elementFromPoint(x, y)?.closest('.kanban, .chips');
   if (sc) { const r = sc.getBoundingClientRect(); if (x < r.left + 50) sc.scrollLeft -= 14; else if (x > r.right - 50) sc.scrollLeft += 14; }
@@ -438,10 +461,17 @@ const end = (drop) => {
   clearTimeout(s.timer);
   if (s.dragging) {
     const k = s.over?.dataset.k; const id = s.card.dataset.id;
+    // nova ordem da coluna de destino: os cartões na tela, com o arrastado no lugar da linha
+    let order = null;
+    if (ph?.parentNode && s.over?.classList.contains('kcol')) {
+      order = [...s.over.children].filter((el) => el === ph || (el.classList?.contains('kcard') && el.dataset.id !== id)).map((el) => (el === ph ? id : el.dataset.id));
+    }
+    if (ph?.parentNode) { ph.parentNode.querySelector('.kph-hide')?.classList.remove('kph-hide'); ph.remove(); }
+    ph = null;
     s.ghost.remove(); s.card.classList.remove('drag-src'); s.over?.classList.remove('drop-on');
     document.body.classList.remove('is-dragging');
     dragJustEnded = true; setTimeout(() => (dragJustEnded = false), 60);
-    if (drop && k && dropCb) dropCb(id, k);
+    if (drop && k && dropCb) dropCb(id, k, order);
   }
   s = null;
 };

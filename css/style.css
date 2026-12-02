@@ -1683,3 +1683,22 @@ body::after {
 [data-theme=light] .kanban .kcard { background: linear-gradient(160deg, rgba(255,255,255,.95), rgba(255,255,255,.75)); border-color: rgba(0,0,0,.07); box-shadow: 0 6px 16px rgba(0,0,0,.06); }
 [data-theme=light] .kl-cl { color: color-mix(in srgb, var(--cc) 75%, #000); background: linear-gradient(135deg, color-mix(in srgb, var(--cc) 28%, #fff), color-mix(in srgb, var(--cc) 8%, #fff)); }
 [data-theme=light] .tag.p-alta { color: #b00000; }
+
+/* Quadro: onde o cartão vai entrar ao arrastar */
+.kdrop-ph { border: 2px dashed color-mix(in srgb, var(--kc, #cc0000) 70%, transparent); background: color-mix(in srgb, var(--kc, #cc0000) 10%, transparent); flex: none; transition: height .12s; }
+.kph-hide { display: none; }
+.kanban .kcol.drop-on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kc) 60%, transparent), 0 0 30px color-mix(in srgb, var(--kc) 25%, transparent) !important; background: radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--kc) 22%, transparent), transparent 70%), linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02)) !important; }
+/* Quadro | Lista: o selecionado fica claro e legível */
+.kv-seg button { color: var(--muted); }
+.kv-seg button.on { background: #e5e5e5 !important; color: #181818 !important; border-color: #e5e5e5 !important; box-shadow: 0 0 18px rgba(255,255,255,.12); }
+.kv-seg button.on svg { color: #181818; }
+[data-theme=light] .kv-seg button.on { background: #181818 !important; color: #fff !important; border-color: #181818 !important; }
+[data-theme=light] .kv-seg button.on svg { color: #fff; }
+/* Lista: responsável com foto e nome */
+.kl-r { grid-template-columns: 22px minmax(0, 1fr) 120px 110px 96px; }
+.kl-who { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; justify-self: start; }
+.kl-who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kl-cl { display: inline-flex; align-items: center; gap: 6px; padding-left: 3px; }
+.kl-cl .cav { box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+@media (max-width: 760px) { .kl-r { grid-template-columns: 18px minmax(0, 1fr) auto; } .kl-who span { display: none; } }
+.kanban .kcard.drag-src { display: none; }

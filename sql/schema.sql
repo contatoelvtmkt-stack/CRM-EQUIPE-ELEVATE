@@ -392,6 +392,8 @@ begin
 end $$;
 
 -- Fluxo: a versão mais recente de cada peça
+-- ordem dos cartões dentro de cada etapa do quadro (arrastar para reordenar)
+alter table public.tasks add column if not exists board_pos double precision;
 create or replace view public.pipeline with (security_invoker = true) as
   select distinct on (root_id) * from public.tasks order by root_id, created_at desc;
 
@@ -1588,7 +1590,7 @@ update public.profiles set avatar = 'alce' where avatar = 'capivara';
 
 -- ---------- Anexos: arquivos de até 150 MB (vídeos das tarefas) ----------
 -- Também é preciso subir o limite geral em Storage → Settings (no plano gratuito do Supabase o máximo é 50 MB).
-update storage.buckets set file_size_limit = 157286400 where id = 'anexos';
+do $$ begin update storage.buckets set file_size_limit = 157286400 where id = 'anexos'; exception when others then null; end $$;
 
 -- ---------- Conserto: contas que existem no login mas não têm perfil no CRM ----------
 -- Cria o perfil que faltar (aparece como "aguardando função" para o administrador escolher o cargo).
@@ -1597,3 +1599,16 @@ select u.id, u.email, coalesce(u.raw_user_meta_data->>'name', split_part(u.email
 from auth.users u
 where not exists (select 1 from public.profiles p where p.id = u.id)
 on conflict (id) do nothing;
+
+-- ---------- Quadro: reordenar os cartões (arrastar e soltar, como no Trello) ----------
+alter table public.tasks add column if not exists board_pos double precision;
+create or replace function public.reorder_board(p_roots uuid[]) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_member() then raise exception 'Sem permissão'; end if;
+  perform set_config('app.bypass', 'on', true);
+  update public.tasks t set board_pos = x.ord
+    from unnest(p_roots) with ordinality as x(id, ord)
+   where t.root_id = x.id;
+end $$;
+grant execute on function public.reorder_board(uuid[]) to authenticated;

@@ -1519,3 +1519,10 @@ body::after {
 .profile-head h1 { overflow-wrap: anywhere; text-align: center; }
 .person .info b, .person .info small, .cfg-person .info b, .cfg-person .info small, .rk-row b, .kcard b, .msg .who, .ag-ev b, .vg-ev b { overflow-wrap: anywhere; }
 .info, .person .info, .cfg-person .info { min-width: 0; }
+
+/* Editar pessoa: situação do acesso */
+.mf-acc { border: 1px solid var(--line); background: var(--s1); padding: 12px 14px; margin: 0 0 14px; display: grid; gap: 4px; }
+.mf-acc b { font-weight: 500; font-size: 13px; }
+.mf-acc small { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.mf-acc-b { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.mf-acc-b [hidden] { display: none; }

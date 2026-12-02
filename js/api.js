@@ -272,7 +272,20 @@ function supabaseApi() {
       return ok(await sb.from('profiles').update({ photo_url: url }).eq('id', id).select().single());
     },
     async removePhoto() { return ok(await sb.from('profiles').update({ photo_url: null }).eq('id', await getUid()).select().single()); },
+    async team(body) {
+      const { data, error } = await sb.functions.invoke('equipe', { body });
+      if (error) {
+        let msg = error.message; try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch { /* */ }
+        if (/Failed to send|FunctionsFetchError|not found|404/i.test(msg)) throw Object.assign(new Error('A função "equipe" ainda não foi publicada no Supabase.'), { missing: true });
+        throw new Error(msg);
+      }
+      if (data?.error) throw new Error(data.error);
+      return data;
+    },
+    async resendConfirmation(email) { ok(await sb.auth.resend({ type: 'signup', email })); },
     async createMember({ name, email, password, role }) {
+      // primeiro pela função "equipe" (cria já confirmado, sem depender do e-mail); se ela não existir, usa o cadastro antigo
+      try { return await this.team({ action: 'create', name, email, password, role }); } catch (e) { if (!e.missing) throw e; }
       // cliente separado, para não trocar a sessão de quem está cadastrando
       const tmp = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
         auth: { persistSession: false, autoRefreshToken: false, storageKey: 'tmp-signup' }
@@ -752,6 +765,8 @@ function demoApi() {
     },
     async removePhoto() { me.photo_url = null; return wait(me); },
     async createMember({ name, email, role }) { people.push({ id: uid(), name, email, role, avatar: 'alce', stars: 0, active: true }); },
+    async team(body) { if (body.action === 'status') return wait({ users: {} }); return wait({ ok: true }); },
+    async resendConfirmation() { await wait(); },
     async setMember(id, name, role) { Object.assign(people.find((k) => k.id === id), { name, role }); },
     async clients() { return wait(clients.filter((c) => !c.removed_at)); },
     async createClient(name) { const c = { id: uid(), name, active: true }; clients.push(c); return wait(c); },

@@ -113,7 +113,13 @@ function renderLogin(err = '') {
     e.preventDefault();
     busy(e.target.querySelector('button[type=submit]'), async () => {
       try { await api.signIn($('#email').value.trim(), $('#pass').value); await enter(); }
-      catch (er) { $('#login-err').textContent = er.message; }
+      catch (er) {
+        const em = $('#email').value.trim();
+        if (/not confirmed|não confirmado/i.test(er.message)) {
+          $('#login-err').innerHTML = `Seu e-mail ainda não foi confirmado. Confira a caixa de entrada e o spam. <button type="button" class="linkish forgot" id="resend" style="display:inline;margin:6px 0 0">Reenviar e-mail de confirmação</button>`;
+          $('#resend').onclick = async () => { try { await api.resendConfirmation(em); $('#login-err').textContent = `Enviamos um novo e-mail de confirmação para ${em}.`; } catch (e2) { $('#login-err').textContent = /rate|seconds/i.test(e2.message) ? 'Aguarde um minuto antes de pedir outro e-mail.' : e2.message; } };
+        } else $('#login-err').textContent = /invalid login|credentials/i.test(er.message) ? 'E-mail ou senha incorretos.' : er.message;
+      }
     });
   };
 }

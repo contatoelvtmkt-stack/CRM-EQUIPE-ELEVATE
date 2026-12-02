@@ -766,7 +766,9 @@ export function memberSheet(p, after = () => viewEquipe()) {
     <div class="sheet-head"><h2>${editing ? 'Editar pessoa' : 'Nova pessoa'}</h2><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
     <form id="mf">
       <div class="field"><label for="mf-n">Nome</label><input class="input" id="mf-n" name="name" required value="${esc(p?.name || '')}"></div>
-      ${editing ? `<p class="muted" style="margin:-4px 0 14px;font-size:13px">${esc(p.email || '')}</p>` : `
+      ${editing ? `<p class="muted" style="margin:-4px 0 14px;font-size:13px">${esc(p.email || '')}</p>
+      ${p.id !== state.me.id ? `<div class="mf-acc"><b>Acesso</b><small id="mf-st">Verificando o e-mail…</small>
+        <div class="mf-acc-b"><button class="btn btn-ghost btn-sm" type="button" id="mf-resend">Reenviar e-mail de confirmação</button><button class="btn btn-ghost btn-sm" type="button" id="mf-confirm">Confirmar agora</button>${state.me.role === 'admin' ? '<button class="btn btn-ghost btn-sm" type="button" id="mf-pass">Definir nova senha</button>' : ''}</div></div>` : ''}` : `
       <div class="field"><label for="mf-e">E-mail de acesso</label><input class="input" id="mf-e" name="email" type="email" required autocomplete="off"></div>
       <div class="field"><label for="mf-s">Senha inicial</label><input class="input" id="mf-s" name="password" type="text" minlength="6" required autocomplete="off" placeholder="mínimo 6 caracteres"></div>`}
       <div class="field"><label for="mf-r">Cargo</label><select class="input" id="mf-r" name="role" required>${p?.role === 'pendente' || !p ? '<option value="" disabled selected>Escolha…</option>' : ''}${roleOpts}</select></div>
@@ -785,10 +787,32 @@ export function memberSheet(p, after = () => viewEquipe()) {
         try {
           if (editing) await api.setMember(p.id, f.name.trim(), f.role);
           else await api.createMember({ name: f.name.trim(), email: f.email.trim(), password: f.password, role: f.role });
-          close(); toast(editing ? 'Pessoa atualizada.' : `${firstName(f.name)} cadastrado(a).`); after();
+          close(); toast(editing ? 'Pessoa atualizada.' : `${firstName(f.name)} cadastrado(a). Já pode entrar com o e-mail e a senha inicial.`); after();
         } catch (er) { $('#mf-err', root).textContent = er.message; }
       });
     };
+    if (editing && p.id !== state.me.id) {
+      const st = $('#mf-st', root);
+      api.team({ action: 'status' }).then((r) => {
+        const u = r?.users?.[p.id];
+        st.textContent = !u ? 'Não foi possível ver a situação do e-mail.' : u.confirmed ? `E-mail confirmado${u.last_sign_in_at ? ' · último acesso ' + new Date(u.last_sign_in_at).toLocaleDateString('pt-BR') : ' · ainda não entrou no CRM'}.` : 'E-mail ainda NÃO confirmado: a pessoa não consegue entrar.';
+        if (u?.confirmed) { $('#mf-resend', root).hidden = true; $('#mf-confirm', root).hidden = true; }
+      }).catch((er) => { st.textContent = er.missing ? 'Publique a função "equipe" no Supabase para ver e confirmar o e-mail daqui.' : er.message; });
+      $('#mf-resend', root).onclick = (ev) => busy(ev.currentTarget, async () => {
+        try { const r = await api.team({ action: 'resend', id: p.id }); toast(r.already ? 'Esse e-mail já está confirmado.' : `E-mail de confirmação reenviado para ${r.email}.`); }
+        catch (er) { if (er.missing && p.email) { try { await api.resendConfirmation(p.email); toast(`E-mail reenviado para ${p.email}.`); } catch (e2) { toast(e2.message); } } else toast(er.message); }
+      });
+      $('#mf-confirm', root).onclick = (ev) => busy(ev.currentTarget, async () => {
+        try { await api.team({ action: 'confirm', id: p.id }); st.textContent = 'E-mail confirmado. A pessoa já pode entrar com a senha dela.'; toast('Acesso confirmado!'); }
+        catch (er) { toast(er.message); }
+      });
+      const pw = $('#mf-pass', root);
+      if (pw) pw.onclick = (ev) => {
+        const np = prompt(`Nova senha para ${p.name} (mínimo 6 caracteres):`);
+        if (!np) return;
+        busy(ev.currentTarget, async () => { try { await api.team({ action: 'password', id: p.id, password: np }); toast('Senha definida. Passe a senha nova para a pessoa.'); } catch (er) { toast(er.message); } });
+      };
+    }
     const rm = $('#mf-remove', root);
     if (rm) rm.onclick = async () => {
       if (!confirm(`Remover ${p.name} da equipe? Ela perde o acesso, mas tarefas, estrelas e histórico continuam registrados.`)) return;

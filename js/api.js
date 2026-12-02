@@ -292,6 +292,8 @@ function supabaseApi() {
       });
       const data = ok(await tmp.auth.signUp({ email, password, options: { data: { name } } }));
       if (!data.user) throw new Error('Não foi possível criar o usuário.');
+      // e-mail que já tinha conta: o Supabase devolve um usuário "falso" e nada é criado
+      if (Array.isArray(data.user.identities) && data.user.identities.length === 0) throw new Error('Esse e-mail já tem uma conta (talvez de uma tentativa anterior ou de alguém removido). Publique a função "equipe" no Supabase e cadastre de novo: ela reaproveita a conta e libera o acesso.');
       ok(await sb.rpc('set_member', { p_id: data.user.id, p_name: name, p_role: role }));
     },
     async setMember(id, name, role) { ok(await sb.rpc('set_member', { p_id: id, p_name: name, p_role: role })); },

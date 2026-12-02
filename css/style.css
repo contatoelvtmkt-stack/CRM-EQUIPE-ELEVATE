@@ -1626,3 +1626,60 @@ body::after {
 }
 [data-theme=light] .kl-r:hover { background: rgba(0,0,0,.03); }
 .kanban[hidden], .klist[hidden], .drag-hint[hidden] { display: none !important; }
+
+/* ---------- Estilo vidro (glass) com degradê suave: etapas, colunas e etiquetas ---------- */
+.kanban .kcol-head .kst, .kl-h .kst {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--kc) 42%, transparent) 0%, color-mix(in srgb, var(--kc) 12%, transparent) 100%);
+  border: 1px solid color-mix(in srgb, var(--kc) 55%, transparent);
+  color: color-mix(in srgb, var(--kc) 28%, #ffffff);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 -1px 0 rgba(0,0,0,.25), 0 6px 22px color-mix(in srgb, var(--kc) 20%, transparent);
+  backdrop-filter: blur(12px) saturate(140%); -webkit-backdrop-filter: blur(12px) saturate(140%);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--kc) 55%, transparent);
+}
+.kl-h .kst::before { border-color: color-mix(in srgb, var(--kc) 55%, #fff); box-shadow: 0 0 8px color-mix(in srgb, var(--kc) 70%, transparent); }
+/* colunas do quadro: vidro escuro com brilho da cor da etapa no topo */
+.kanban .kcol {
+  background:
+    radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--kc) 14%, transparent), transparent 70%),
+    linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.012));
+  border: 1px solid rgba(255,255,255,.07);
+  border-top: 1px solid color-mix(in srgb, var(--kc) 55%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 18px 40px rgba(0,0,0,.35);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+}
+/* cartões dentro das colunas: vidro mais claro */
+.kanban .kcard {
+  background: linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,.02));
+  border: 1px solid rgba(255,255,255,.08);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 8px 22px rgba(0,0,0,.3);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.kanban .kcard:hover { border-color: color-mix(in srgb, var(--kc, #fff) 45%, transparent); }
+.kanban .kcard.has-cc { border-top: 2px solid color-mix(in srgb, var(--cc) 80%, transparent); }
+/* lista: linhas com vidro suave ao passar o mouse e bolinha com brilho */
+.kl-rows { border-top: 1px solid rgba(255,255,255,.07); }
+.kl-r { border-bottom: 1px solid rgba(255,255,255,.06); }
+.kl-r:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--kc) 10%, transparent), rgba(255,255,255,.02)); }
+.kl-dot { box-shadow: 0 0 10px color-mix(in srgb, var(--kc) 55%, transparent); }
+/* etiqueta do cliente: vidro na cor do cliente */
+.kl-cl {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--cc) 45%, transparent), color-mix(in srgb, var(--cc) 14%, transparent));
+  border: 1px solid color-mix(in srgb, var(--cc) 55%, transparent);
+  color: color-mix(in srgb, var(--cc) 22%, #fff);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+/* prioridades: vidro em vez de cor chapada */
+.tag.p-urgente { background: linear-gradient(135deg, rgba(255,42,42,.55), rgba(204,0,0,.18)); border-color: rgba(255,80,80,.6); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 0 14px rgba(204,0,0,.35); }
+.tag.p-alta { background: linear-gradient(135deg, rgba(204,0,0,.28), rgba(204,0,0,.06)); border-color: rgba(255,60,60,.5); color: #ff8a8a; box-shadow: inset 0 1px 0 rgba(255,255,255,.1); }
+.tag.p-media { background: linear-gradient(135deg, rgba(255,255,255,.12), rgba(255,255,255,.03)); border-color: rgba(255,255,255,.18); }
+.tag.p-baixa { background: linear-gradient(135deg, rgba(255,255,255,.06), transparent); }
+/* alternar Quadro / Lista em vidro */
+.kv-seg { background: linear-gradient(160deg, rgba(255,255,255,.06), rgba(255,255,255,.015)); border: 1px solid rgba(255,255,255,.08); backdrop-filter: blur(10px); }
+.kv-seg button.on { background: linear-gradient(135deg, rgba(255,255,255,.9), rgba(255,255,255,.7)); }
+/* tema claro */
+[data-theme=light] .kanban .kcol-head .kst, [data-theme=light] .kl-h .kst { color: color-mix(in srgb, var(--kc) 75%, #000); text-shadow: none; background: linear-gradient(135deg, color-mix(in srgb, var(--kc) 30%, #fff), color-mix(in srgb, var(--kc) 8%, #fff)); }
+[data-theme=light] .kanban .kcol { background: radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--kc) 12%, transparent), transparent 70%), linear-gradient(180deg, rgba(255,255,255,.75), rgba(255,255,255,.5)); border-color: rgba(0,0,0,.06); box-shadow: 0 12px 30px rgba(0,0,0,.06); }
+[data-theme=light] .kanban .kcard { background: linear-gradient(160deg, rgba(255,255,255,.95), rgba(255,255,255,.75)); border-color: rgba(0,0,0,.07); box-shadow: 0 6px 16px rgba(0,0,0,.06); }
+[data-theme=light] .kl-cl { color: color-mix(in srgb, var(--cc) 75%, #000); background: linear-gradient(135deg, color-mix(in srgb, var(--cc) 28%, #fff), color-mix(in srgb, var(--cc) 8%, #fff)); }
+[data-theme=light] .tag.p-alta { color: #b00000; }

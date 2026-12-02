@@ -7,7 +7,7 @@ import { AVATARS, avatarSVG, avatarName, runnerSVG, TURTLE_SVG } from './avatars
 import {
   I, ROLES, STAGES, STAGE, WD, SWATCH, state, isManager, isReviewer, person, clientName, $, esc, firstName, initials,
   dObj, fmtShort, fmtDay, weekStart, sortTasks, summary, saudacao, face, toast, openSheet, countUp, busy, emptyBox, hhmm, ago, isLate
-, theme, feature, rich, fmtBar } from './ui.js';
+, theme, feature, rich, fmtBar, PRIOS, clientColor } from './ui.js';
 import { taskCard, kCard, taskSheet, newTaskSheet } from './tasks.js';
 import { donut, weekBars } from './charts.js';
 import { datasEntre } from './datas.js';
@@ -301,16 +301,40 @@ export async function viewFluxo() {
         <select class="input" id="fc" aria-label="Filtrar por cliente"><option value="">Todos os clientes</option>
           ${state.clients.map((c) => `<option value="${c.id}" ${state.fluxoClient === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
       </div>
+      <div class="kv-bar rise" style="--i:2"><div class="seg kv-seg" id="kv"><button type="button" data-v="quadro">${I.board} Quadro</button><button type="button" data-v="lista">${I.lines} Lista</button></div></div>
       <p class="drag-hint rise" style="--i:2"><span class="d-only">Arraste os cards entre as etapas para atualizar.</span><span class="m-only">Deslize para o lado para ver as etapas. Segure um card e arraste para mudar de etapa.</span></p>
       <div class="chips" id="chips"></div>
       <div class="kanban" id="kb"></div>
+      <div class="klist" id="kl" hidden></div>
     </div>`;
+  const kview = () => { try { return localStorage.getItem('elvt-kview') || 'quadro'; } catch { return 'quadro'; } };
+  const closedGroups = () => { try { return new Set(JSON.parse(localStorage.getItem('elvt-kclosed') || '[]')); } catch { return new Set(); } };
   const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const draw = () => {
     const q = norm(state.fluxoQuery);
     const f = items.filter((t) => (!state.fluxoClient || t.client_id === state.fluxoClient) &&
       (!q || norm(`${t.title} ${clientName(t.client_id)} ${person(t.assigned_to).name} ${t.description}`).includes(q)));
     const by = Object.fromEntries(STAGES.map(([k]) => [k, f.filter((t) => t.stage === k).sort((a, b) => (a.stage_at < b.stage_at ? 1 : -1))]));
+    const lv = kview() === 'lista';
+    $('#kv').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === kview()));
+    $('#kb').hidden = lv; $('#kl').hidden = !lv; $('.drag-hint', view()).hidden = lv;
+    if (lv) {
+      const closed = closedGroups();
+      const today = todayBR();
+      $('#kl').innerHTML = STAGES.map(([k, l]) => `<section class="kl-g ${closed.has(k) ? 'closed' : ''}" data-k="${k}">
+        <button class="kl-h" data-tog="${k}" aria-expanded="${!closed.has(k)}"><span class="kl-arr">${I.chev}</span><span class="kst">${l}</span><b>${by[k].length}</b></button>
+        <div class="kl-rows">${by[k].map((t) => {
+          const c = state.clients.find((x) => x.id === t.client_id);
+          const p = person(t.assigned_to);
+          const late = t.due_date && t.due_date < today && k !== 'concluido';
+          return `<button class="kl-r" data-id="${t.id}"><span class="kl-dot"></span>
+            <span class="kl-t"><span class="kl-title">${esc(t.title)}</span>${t.description ? `<span class="kl-ic" title="Tem detalhes">${I.lines}</span>` : ''}${c ? `<span class="kl-cl" style="--cc:${clientColor(c)}">${esc(c.name)}</span>` : ''}</span>
+            <span class="kl-who" title="${esc(p.name)}">${face(p, 22)}</span>
+            <span class="kl-pr p-${t.priority}" title="Prioridade">${I.flag}<span>${PRIOS[t.priority]}</span></span>
+            <span class="kl-due ${late ? 'late' : ''}">${t.due_date ? fmtShort(t.due_date) : '—'}</span></button>`;
+        }).join('') || `<p class="muted kl-empty">${q || state.fluxoClient ? 'Nada encontrado.' : 'Nada nesta etapa.'}</p>`}
+          ${k === 'a_fazer' ? `<button class="kl-add" data-add>${I.plus} Adicionar tarefa</button>` : ''}</div></section>`).join('');
+    }
     $('#chips').innerHTML = STAGES.map(([k, l]) => `<button data-k="${k}" class="${state.fluxoStage === k ? 'on' : ''}">${l}<b>${by[k].length}</b></button>`).join('');
     const mins = minCols();
     const kb = $('#kb');
@@ -326,6 +350,13 @@ export async function viewFluxo() {
   let tmr;
   $('#q').oninput = (e) => { clearTimeout(tmr); tmr = setTimeout(() => { state.fluxoQuery = e.target.value; draw(); }, 120); };
   $('#fc').onchange = (e) => { state.fluxoClient = e.target.value; draw(); };
+  $('#kv').onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; try { localStorage.setItem('elvt-kview', b.dataset.v); } catch { /* */ } draw(); };
+  $('#kl').onclick = (e) => {
+    const tg = e.target.closest('[data-tog]');
+    if (tg) { const c = closedGroups(); c.has(tg.dataset.tog) ? c.delete(tg.dataset.tog) : c.add(tg.dataset.tog); try { localStorage.setItem('elvt-kclosed', JSON.stringify([...c])); } catch { /* */ } return draw(); }
+    if (e.target.closest('[data-add]')) return newTaskSheet({}, () => viewFluxo());
+    const r = e.target.closest('[data-id]'); if (r) taskSheet(items.find((t) => t.id === r.dataset.id), () => viewFluxo());
+  };
   $('#chips').onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) { state.fluxoStage = b.dataset.k; draw(); } };
   $('#kb').onclick = (e) => {
     const mn = e.target.closest('[data-min]');

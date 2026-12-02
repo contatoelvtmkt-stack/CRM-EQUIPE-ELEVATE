@@ -1589,3 +1589,11 @@ update public.profiles set avatar = 'alce' where avatar = 'capivara';
 -- ---------- Anexos: arquivos de até 150 MB (vídeos das tarefas) ----------
 -- Também é preciso subir o limite geral em Storage → Settings (no plano gratuito do Supabase o máximo é 50 MB).
 update storage.buckets set file_size_limit = 157286400 where id = 'anexos';
+
+-- ---------- Conserto: contas que existem no login mas não têm perfil no CRM ----------
+-- Cria o perfil que faltar (aparece como "aguardando função" para o administrador escolher o cargo).
+insert into public.profiles (id, email, name)
+select u.id, u.email, coalesce(u.raw_user_meta_data->>'name', split_part(u.email, '@', 1))
+from auth.users u
+where not exists (select 1 from public.profiles p where p.id = u.id)
+on conflict (id) do nothing;

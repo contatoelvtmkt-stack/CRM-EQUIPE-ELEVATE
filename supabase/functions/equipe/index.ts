@@ -76,10 +76,16 @@ Deno.serve(async (req) => {
       } catch (e) {
         if (!/already|exists|registered/i.test((e as Error).message)) throw e;
         existed = true;
-        const [p] = await db(`profiles?email=eq.${encodeURIComponent(email)}&select=id,role`);
-        if (!p) throw new Error('Esse e-mail já tem conta, mas o perfil não foi encontrado. Peça para a pessoa entrar uma vez e tente de novo.');
-        if (p.role === 'admin' && me.role !== 'admin') return json({ error: 'Só o administrador altera um administrador.' }, 403);
-        id = p.id;
+        // acha a conta pelo e-mail na lista de usuários (o perfil pode não existir ou estar marcado como removido)
+        for (let page = 1; page <= 20 && !id; page++) {
+          const d = await admin(`users?page=${page}&per_page=200`);
+          const users = d?.users ?? [];
+          id = users.find((u: Obj) => String(u.email || '').toLowerCase() === email)?.id ?? null;
+          if (users.length < 200) break;
+        }
+        if (!id) throw new Error('Esse e-mail já tem conta, mas não foi possível encontrá-la. Tente de novo em instantes.');
+        const [p] = await db(`profiles?id=eq.${id}&select=role`);
+        if (p?.role === 'admin' && me.role !== 'admin') return json({ error: 'Só o administrador altera um administrador.' }, 403);
         await admin(`users/${id}`, { method: 'PUT', body: JSON.stringify({ email_confirm: true, ...(me.role === 'admin' ? { password: b.password } : {}) }) });
       }
       if (!id) throw new Error('Não foi possível criar a conta.');

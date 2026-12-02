@@ -275,13 +275,12 @@ begin
   end if;
 
   if tg_op = 'UPDATE' and auth.uid() is not null and not public.is_manager() then
-    -- funcionário comum só altera status/justificativa
-    new.title := old.title; new.description := old.description;
-    new.priority := old.priority; new.task_date := old.task_date;
+    -- o responsável edita o conteúdo da própria tarefa (título, detalhes, prioridade, cliente, publicação);
+    -- datas, responsável e etapa continuam com a gestão
+    new.task_date := old.task_date;
     new.due_date := old.due_date; new.assigned_to := old.assigned_to;
-    new.created_by := old.created_by; new.client_id := old.client_id;
+    new.created_by := old.created_by;
     new.stage := old.stage; new.review_note := old.review_note; new.root_id := old.root_id;
-    new.post_at := old.post_at; new.caption := old.caption; new.post_format := old.post_format;
     new.scheduled_at := old.scheduled_at; new.scheduled_by := old.scheduled_by;
     new.publish_status := old.publish_status; new.publish_error := old.publish_error;
     new.ig_container_id := old.ig_container_id; new.ig_media_id := old.ig_media_id;

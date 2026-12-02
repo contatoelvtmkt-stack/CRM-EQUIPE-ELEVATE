@@ -152,7 +152,7 @@ function supabaseApi() {
       const copy = ok(await sb.from('tasks').insert({
         title: `${t.title} (cópia)`.slice(0, 200), description: t.description || '', priority: t.priority, task_date: todayBR(),
         due_date: t.due_date && t.due_date >= todayBR() ? t.due_date : todayBR(), assigned_to: t.assigned_to, client_id: t.client_id,
-        post_format: t.post_format || null, caption: t.caption || null
+        post_format: t.post_format || null, caption: t.caption || '', created_by: await getUid()
       }).select().single());
       const from = t.root_id || t.id, to = copy.root_id || copy.id;
       const [checks, atts] = await Promise.all([this.checklist(from).catch(() => []), this.attachments(from).catch(() => [])]);

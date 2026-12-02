@@ -146,6 +146,19 @@ function supabaseApi() {
     },
     async pipeline() { return ok(await sb.from('pipeline').select('*').order('stage_at', { ascending: false }).limit(1000)); },
     async createTask(t) { return ok(await sb.from('tasks').insert(t).select().single()); },
+    async duplicateTask(t) {
+      // nova tarefa com os mesmos dados, checklist (desmarcado) e anexos; começa em "A fazer", hoje
+      const copy = ok(await sb.from('tasks').insert({
+        title: `${t.title} (cópia)`.slice(0, 200), description: t.description || '', priority: t.priority, task_date: todayBR(),
+        due_date: t.due_date && t.due_date >= todayBR() ? t.due_date : todayBR(), assigned_to: t.assigned_to, client_id: t.client_id,
+        post_format: t.post_format || null, caption: t.caption || null
+      }).select().single());
+      const from = t.root_id || t.id, to = copy.root_id || copy.id;
+      const [checks, atts] = await Promise.all([this.checklist(from).catch(() => []), this.attachments(from).catch(() => [])]);
+      if (checks.length) await sb.from('task_checklist').insert(checks.map((c) => ({ root_id: to, text: c.text, position: c.position })));
+      if (atts.length) await sb.from('task_attachments').insert(atts.map((a) => ({ root_id: to, kind: a.kind, url: a.url, path: a.path, name: a.name })));
+      return copy;
+    },
     async updateTask(id, patch) { return ok(await sb.from('tasks').update(patch).eq('id', id).select().single()); },
     async deleteTask(id) { ok(await sb.rpc('delete_task', { p_id: id })); },
     async comments(rootId) { return ok(await sb.from('task_comments').select('*').eq('root_id', rootId).order('created_at')); },
@@ -640,6 +653,7 @@ function demoApi() {
         (!userId || x.assigned_to === userId) && (isRev() || x.assigned_to === me.id)));
     },
     async pipeline() { return wait(latest().filter((x) => isRev() || x.assigned_to === me.id)); },
+    async duplicateTask(t) { const n = await this.createTask({ ...t, id: undefined, title: `${t.title} (cópia)`, stage: 'a_fazer' }); n.task_date = todayBR(); return n; },
     async createTask(x) {
       const n = mk(x.title, x.assigned_to || me.id, 'pendente', x.priority, { ...x, created_at: new Date().toISOString(), stage: 'a_fazer' });
       if (!isMgr()) n.assigned_to = me.id;

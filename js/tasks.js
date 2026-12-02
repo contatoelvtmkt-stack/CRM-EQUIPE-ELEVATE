@@ -214,7 +214,7 @@ export function taskSheet(t, onDone) {
   const TABS = [['detalhes', 'Detalhes', I.info], ['midias', 'Mídias', I.image], ['checklist', 'Checklist', I.check], ['aprovacao', 'Aprovação', I.send], ['conversa', 'Conversa', I.chat]];
   openSheet(`
     <div class="sheet-head ts-head"><div style="min-width:0"><small class="muted ts-client">${cl ? esc(cl) : 'Sem cliente'}</small><h2>${esc(t.title)}</h2></div>
-      <div class="ts-head-a">${canDelete ? `<button class="icon-btn" id="del" aria-label="Excluir tarefa" title="Excluir tarefa">${I.trash || I.x}</button>` : ''}<button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div></div>
+      <div class="ts-head-a"><button class="icon-btn" id="dup" aria-label="Duplicar tarefa" title="Duplicar tarefa">${I.copy}</button>${canDelete ? `<button class="icon-btn" id="del" aria-label="Excluir tarefa" title="Excluir tarefa">${I.trash || I.x}</button>` : ''}<button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div></div>
     <div class="ts-stage"><label for="ts-st">Etapa</label>
       ${rev ? `<select class="input" id="ts-st">${STAGE_OPTS.map((k) => `<option value="${k}" ${t.stage === k ? 'selected' : ''}>${STAGE[k]}</option>`).join('')}</select>` : `<span class="tag">${STAGE[t.stage]}</span>`}
       <div class="stage-steps" title="Etapa do fluxo">${[0, 1, 2, 3].map((k) => `<i class="${k < flowIdx ? 'on' : k === flowIdx ? 'cur' : ''}"></i>`).join('')}</div></div>
@@ -393,6 +393,13 @@ export function taskSheet(t, onDone) {
       };
     }
     const ed = $('#edit', root); if (ed) ed.onclick = () => { close(); newTaskSheet(t, done); };
+    $('#dup', root).onclick = (ev) => busy(ev.currentTarget, async () => {
+      try {
+        const n = await api.duplicateTask(t);
+        close(); toast('Tarefa duplicada! A cópia está em "A fazer".'); done();
+        setTimeout(() => taskSheet(n, done), 350);
+      } catch (er) { toast(er.message); }
+    });
     const dl = $('#del', root); if (dl) dl.onclick = async () => {
       if (!confirm('Excluir esta tarefa? Ela sai de todas as etapas e dias, junto com anexos e comentários.')) return;
       try { await api.deleteTask(t.id); close(); toast('Tarefa excluída.'); done(); } catch (er) { toast(er.message); }

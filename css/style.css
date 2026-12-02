@@ -1526,3 +1526,17 @@ body::after {
 .mf-acc small { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 .mf-acc-b { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .mf-acc-b [hidden] { display: none; }
+
+/* cartões do Kanban: nada sai do retângulo */
+.kcard { min-width: 0; overflow: hidden; }
+.kcard .top-row { min-width: 0; }
+.kcard .top-row .cname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.kcard.has-cc .cname { display: flex; }
+.kcard .top-row .tag { flex: none; }
+.kcard h4 { overflow-wrap: anywhere; }
+.kcard .meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.kcard .foot { flex-wrap: wrap; row-gap: 6px; min-width: 0; }
+.kcard .foot > span:not(.tag) { min-width: 0; flex: 1 1 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kcard .foot .tag { flex: none; white-space: nowrap; }
+.tag { max-width: 100%; }
+.cfg-matrix { overflow-x: auto; }

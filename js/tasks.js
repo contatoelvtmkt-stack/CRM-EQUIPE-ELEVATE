@@ -315,9 +315,14 @@ export function taskSheet(t, onDone) {
       const to = st.value;
       if (to === t.stage) return;
       st.disabled = true;
+      let note = '';
+      if (to === 'em_alteracao') {
+        note = (prompt('O que precisa mudar? (opcional)') ?? null);
+        if (note === null) { st.value = t.stage; st.disabled = false; return; }
+      }
       try {
         if (['a_fazer', 'em_producao'].includes(to) && ['a_fazer', 'em_producao'].includes(t.stage)) await api.startTask(t.id, to === 'em_producao');
-        else await api.review(t.id, 'mover', '', to);
+        else await api.review(t.id, 'mover', note.trim(), to);
         toast(`Movida para ${STAGE[to]}.`);
         reopen({ ...t, stage: to, stage_at: new Date().toISOString() });
       } catch (er) { toast(er.message); st.value = t.stage; st.disabled = false; }

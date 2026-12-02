@@ -385,13 +385,12 @@ export async function viewFluxo() {
       draw(); return reorder(orderIds);
     }
     const prodStage = (k) => ['a_fazer', 'em_producao'].includes(k);
-    if (prodStage(target) && !prodStage(t.stage)) return toast(`"${STAGE[target]}" é só para o que ainda não foi entregue. Use "Em alteração" para devolver.`);
     if (target === 'em_alteracao') return askChange(t);
     const prev = { stage: t.stage, stage_at: t.stage_at };
     Object.assign(t, { stage: target, stage_at: new Date().toISOString() });
     draw();
     try {
-      if (prodStage(target)) await api.startTask(t.id, target === 'em_producao');
+      if (prodStage(target) && prodStage(prev.stage)) await api.startTask(t.id, target === 'em_producao');
       else await api.review(t.id, 'mover', '', target);
       if (orderIds) await reorder(orderIds);
       toast(target === 'agendamento' && t.post_at ? 'Movido e agendado automaticamente.' : `Movido para ${STAGE[target]}.`);

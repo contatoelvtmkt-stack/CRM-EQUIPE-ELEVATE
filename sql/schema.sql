@@ -331,13 +331,31 @@ begin
                         when 'agendamento'     then 'concluido' else null end;
     if nxt is null then raise exception 'Esta etapa não pode ser aprovada'; end if;
   elsif p_action = 'mover' then
-    -- A fazer <-> Em produção: só enquanto a peça ainda não foi entregue
-    if p_stage in ('a_fazer','em_producao') then
-      if t.stage not in ('a_fazer','em_producao') then
-        raise exception 'Essa peça já foi entregue. Use "Em alteração" para devolver.';
-      end if;
-    elsif p_stage not in ('revisao_interna','revisao_cliente','agendamento','concluido') then
+    -- pode mover para qualquer etapa
+    if p_stage not in ('a_fazer','em_producao','em_alteracao','revisao_interna','revisao_cliente','agendamento','concluido') then
       raise exception 'Etapa inválida';
+    end if;
+    if p_stage = 'em_alteracao' then
+      perform public._request_change(t.id, p_note, auth.uid());
+      return;
+    end if;
+    -- voltou para a produção: a peça volta a ficar "a marcar" para o responsável hoje
+    if p_stage in ('a_fazer','em_producao') and t.stage not in ('a_fazer','em_producao') then
+      if t.task_date = d then
+        update public.tasks set stage = p_stage, stage_at = now(),
+               status = case when status in ('finalizada','em_alteracao') then 'pendente' else status end,
+               completed_at = null
+         where id = t.id;
+      else
+        insert into public.tasks (title, description, priority, task_date, due_date, assigned_to, created_by,
+                                  status, justification, client_id, stage, root_id, review_note, stage_at,
+                                  post_at, caption, post_format)
+        values (t.title, t.description, t.priority, d, greatest(t.due_date, d), t.assigned_to, coalesce(auth.uid(), t.created_by),
+                'pendente', '', t.client_id, p_stage, t.root_id, t.review_note, now(),
+                t.post_at, t.caption, t.post_format);
+        update public.tasks set stage = p_stage, stage_at = now() where id = t.id;
+      end if;
+      return;
     end if;
     nxt := p_stage;
   else

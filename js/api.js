@@ -687,7 +687,11 @@ function demoApi() {
     async startTask(id, start = true) { const x = tasks.find((k) => k.id === id); Object.assign(x, { stage: start ? 'em_producao' : 'a_fazer', stage_at: new Date().toISOString() }); },
     async review(id, action, note = '', stage = null) {
       const x = tasks.find((k) => k.id === id);
-      if (action === 'mover') { Object.assign(x, { stage, stage_at: new Date().toISOString() }); autoSchedule(x); return; }
+      if (action === 'mover') {
+        if (stage === 'em_alteracao') return this.review(id, 'alterar', note);
+        if (['a_fazer', 'em_producao'].includes(stage) && x.status === 'finalizada') Object.assign(x, { status: 'pendente', completed_at: null });
+        Object.assign(x, { stage, stage_at: new Date().toISOString() }); autoSchedule(x); return;
+      }
       const nowIso = new Date().toISOString();
       if (action === 'alterar') {
         if (x.task_date === t && x.status !== 'finalizada') Object.assign(x, { status: 'em_alteracao', stage: 'em_alteracao', review_note: note, stage_at: nowIso });

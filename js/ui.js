@@ -24,7 +24,7 @@ export const STATUS = {
   nao_realizada: 'Não realizada', em_alteracao: 'Em alteração'
 };
 export const STAGES = [
-  ['a_fazer', 'A fazer'], ['em_alteracao', 'Em alteração'], ['revisao_interna', 'Revisão interna'],
+  ['a_fazer', 'A fazer'], ['revisao_interna', 'Revisão interna'], ['em_alteracao', 'Em alteração'],
   ['revisao_cliente', 'Revisão do cliente'], ['agendamento', 'Agendamento'], ['concluido', 'Concluído']
 ];
 export const STAGE = Object.fromEntries(STAGES);

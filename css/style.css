@@ -1705,3 +1705,5 @@ body::after {
 /* Quadro: segurar no fundo e arrastar para movimentar a visão */
 @media (pointer: fine) { .kanban { cursor: grab; } .kanban .kcard { cursor: pointer; } .kanban.panning { cursor: grabbing; user-select: none; } .kanban.panning * { user-select: none; } }
 .kanban.panning { scroll-snap-type: none !important; scroll-behavior: auto; } @media (pointer: fine) { .kanban { scroll-snap-type: none; } }
+/* tarefa atualizada sem "fechar e abrir" visível */
+body.sheet-instant .sheet, body.sheet-instant .overlay { animation: none !important; }

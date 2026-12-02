@@ -154,7 +154,7 @@ export function taskSheet(t, onDone) {
   const done = onDone || (() => state.render());
   const mine = t.assigned_to === state.me.id;
   const canMark = mine || (isManager() && ['a_fazer', 'em_alteracao'].includes(t.stage));
-  const canEdit = isManager();
+  const canEdit = isManager() || mine;
   const canDelete = isManager() || t.created_by === state.me.id;
   const rev = isReviewer();
   let status = ['pendente', 'em_alteracao'].includes(t.status) ? null : t.status;
@@ -210,12 +210,12 @@ export function taskSheet(t, onDone) {
     </div>`) : '';
 
   const rootId = t.root_id || t.id;
-  const STAGE_OPTS = ['a_fazer', 'em_alteracao', 'revisao_interna', 'revisao_cliente', 'agendamento', 'concluido'];
+  const STAGE_OPTS = ['a_fazer', 'revisao_interna', 'em_alteracao', 'revisao_cliente', 'agendamento', 'concluido'];
   const tab0 = (rev && ['revisao_interna', 'revisao_cliente'].includes(t.stage)) ? 'aprovacao' : 'detalhes';
   const TABS = [['detalhes', 'Detalhes', I.info], ['midias', 'Mídias', I.image], ['checklist', 'Checklist', I.check], ['aprovacao', 'Aprovação', I.send], ['conversa', 'Conversa', I.chat]];
   openSheet(`
     <div class="sheet-head ts-head"><div style="min-width:0"><small class="muted ts-client">${cl ? esc(cl) : 'Sem cliente'}</small><h2>${esc(t.title)}</h2></div>
-      <div class="ts-head-a"><button class="icon-btn" id="dup" aria-label="Duplicar tarefa" title="Duplicar tarefa">${I.copy}</button>${canDelete ? `<button class="icon-btn" id="del" aria-label="Excluir tarefa" title="Excluir tarefa">${I.trash || I.x}</button>` : ''}<button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div></div>
+      <div class="ts-head-a">${canEdit ? `<button class="icon-btn" id="edit2" aria-label="Editar tarefa" title="Editar tarefa">${I.pencil}</button>` : ''}<button class="icon-btn" id="dup" aria-label="Duplicar tarefa" title="Duplicar tarefa">${I.copy}</button>${canDelete ? `<button class="icon-btn" id="del" aria-label="Excluir tarefa" title="Excluir tarefa">${I.trash || I.x}</button>` : ''}<button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div></div>
     <div class="ts-stage"><label for="ts-st">Etapa</label>
       ${rev ? `<select class="input" id="ts-st">${STAGE_OPTS.map((k) => `<option value="${k}" ${t.stage === k ? 'selected' : ''}>${STAGE[k]}</option>`).join('')}</select>` : `<span class="tag">${STAGE[t.stage]}</span>`}
       <div class="stage-steps" title="Etapa do fluxo">${[0, 1, 2, 3].map((k) => `<i class="${k < flowIdx ? 'on' : k === flowIdx ? 'cur' : ''}"></i>`).join('')}</div></div>
@@ -292,12 +292,27 @@ export function taskSheet(t, onDone) {
       root.querySelectorAll('.ts-pane').forEach((x) => { x.hidden = x.dataset.pane !== b.dataset.tabT; });
       if (b.dataset.tabT === 'conversa') { const c = $('#cmts', root); c.scrollTop = c.scrollHeight; }
     };
+    // atualiza a tarefa aberta sem fechá-la: refaz o conteúdo na mesma aba e atualiza a lista atrás
+    const reopen = (nt) => {
+      const tab = root.querySelector('[data-tab-t].on')?.dataset.tabT;
+      document.body.classList.add('sheet-instant');
+      close(); done();
+      taskSheet(nt, onDone);
+      setTimeout(() => {
+        if (tab) document.querySelector(`#sheet-root [data-tab-t="${tab}"]`)?.click();
+        document.body.classList.remove('sheet-instant');
+      }, 30);
+    };
     const st = $('#ts-st', root);
     if (st) st.onchange = async () => {
       const to = st.value;
       if (to === t.stage) return;
-      try { await api.review(t.id, 'mover', '', to); close(); toast(`Movida para ${STAGE[to]}.`); done(); }
-      catch (er) { toast(er.message); st.value = t.stage; }
+      st.disabled = true;
+      try {
+        await api.review(t.id, 'mover', '', to);
+        toast(`Movida para ${STAGE[to]}.`);
+        reopen({ ...t, stage: to, stage_at: new Date().toISOString() });
+      } catch (er) { toast(er.message); st.value = t.stage; st.disabled = false; }
     };
     checklistBlock(root, rootId);
     roundsBlock(root, rootId);
@@ -365,8 +380,9 @@ export function taskSheet(t, onDone) {
         if (status !== 'finalizada' && !just) return ($('#ts-err', root).textContent = 'Conte o motivo para seguir.');
         busy(e.currentTarget, async () => {
           try {
-            await api.updateTask(t.id, { status, justification: status === 'finalizada' ? '' : just });
-            close(); toast(status === 'finalizada' ? 'Boa! Foi para a revisão interna.' : 'Status salvo. Ela volta amanhã.'); done();
+            const saved = await api.updateTask(t.id, { status, justification: status === 'finalizada' ? '' : just });
+            toast(status === 'finalizada' ? 'Boa! Foi para a revisão interna.' : 'Status salvo. Ela volta amanhã.');
+            reopen({ ...t, ...(saved || {}), status, justification: status === 'finalizada' ? '' : just });
           } catch (er) { $('#ts-err', root).textContent = er.message; }
         });
       };
@@ -393,7 +409,8 @@ export function taskSheet(t, onDone) {
         });
       };
     }
-    const ed = $('#edit', root); if (ed) ed.onclick = () => { close(); newTaskSheet(t, done); };
+    const ed = $('#edit', root); if (ed) ed.onclick = () => { close(); newTaskSheet(t, (saved) => { done(); if (saved) setTimeout(() => taskSheet({ ...t, ...saved }, done), 250); }); };
+    const ed2 = $('#edit2', root); if (ed2) ed2.onclick = () => ed.click();
     $('#dup', root).onclick = (ev) => busy(ev.currentTarget, async () => {
       try {
         const n = await api.duplicateTask(t);
@@ -609,7 +626,8 @@ export function newTaskSheet(pre = {}, onDone) {
       busy(e.submitter || e.target.querySelector('[type=submit]'), async () => {
         try {
           let rootId = t.root_id || t.id;
-          if (editing) await api.updateTask(t.id, payload);
+          let saved = null;
+          if (editing) saved = await api.updateTask(t.id, payload);
           else {
             const created = await api.createTask({ ...payload, created_by: state.me.id });
             rootId = created.root_id || created.id;
@@ -620,7 +638,7 @@ export function newTaskSheet(pre = {}, onDone) {
           close();
           const who2 = person(payload.assigned_to);
           toast(editing ? 'Tarefa atualizada.' : payload.assigned_to === state.me.id ? 'Tarefa criada.' : `Tarefa enviada para ${firstName(who2.name)}.`);
-          done();
+          done(editing ? { ...payload, ...(saved || {}) } : undefined);
         } catch (er) { $('#tf-err', root).textContent = er.message; }
       });
     };

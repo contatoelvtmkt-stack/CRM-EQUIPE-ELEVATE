@@ -21,7 +21,7 @@ export function taskCard(t, { showWho = false, i = 0 } = {}) {
   const p = person(t.assigned_to);
   const late = isLate(t);
   const cl = clientName(t.client_id);
-  const inFlow = !['a_fazer', 'em_alteracao'].includes(t.stage);
+  const inFlow = !['a_fazer', 'em_producao', 'em_alteracao'].includes(t.stage);
   return `<button class="task card rise st-${t.status} ${t.client_id ? 'has-cc' : ''}" style="--i:${i};${ccStyle(t)}" data-id="${t.id}">
     <span class="chk">${t.status === 'finalizada' ? I.check : t.status === 'nao_realizada' ? I.x : ''}</span>
     <span class="body">
@@ -153,7 +153,7 @@ async function approvalBlock(root, t) {
 export function taskSheet(t, onDone) {
   const done = onDone || (() => state.render());
   const mine = t.assigned_to === state.me.id;
-  const canMark = mine || (isManager() && ['a_fazer', 'em_alteracao'].includes(t.stage));
+  const canMark = mine || (isManager() && ['a_fazer', 'em_producao', 'em_alteracao'].includes(t.stage));
   const canEdit = isManager() || mine;
   const canDelete = isManager() || t.created_by === state.me.id;
   const rev = isReviewer();
@@ -210,7 +210,7 @@ export function taskSheet(t, onDone) {
     </div>`) : '';
 
   const rootId = t.root_id || t.id;
-  const STAGE_OPTS = ['a_fazer', 'revisao_interna', 'em_alteracao', 'revisao_cliente', 'agendamento', 'concluido'];
+  const STAGE_OPTS = ['a_fazer', 'em_producao', 'revisao_interna', 'em_alteracao', 'revisao_cliente', 'agendamento', 'concluido'];
   const tab0 = (rev && ['revisao_interna', 'revisao_cliente'].includes(t.stage)) ? 'aprovacao' : 'detalhes';
   const TABS = [['detalhes', 'Detalhes', I.info], ['midias', 'Mídias', I.image], ['checklist', 'Checklist', I.check], ['aprovacao', 'Aprovação', I.send], ['conversa', 'Conversa', I.chat]];
   openSheet(`
@@ -233,6 +233,7 @@ export function taskSheet(t, onDone) {
       <div class="person card" style="margin-bottom:16px">${face(p, 36)}<span class="info"><b>${esc(p.name)}${mine ? ' (você)' : ''}</b><small>Responsável · ${ROLES[p.role]}</small></span></div>
       ${doneBlock}${schedBlock || pubInfo}
       ${rev && (t.post_format || t.post_at) ? '<div id="ts-auto" style="margin-bottom:14px"></div>' : ''}
+      ${(mine || rev) && ['a_fazer', 'em_producao'].includes(t.stage) ? `<div class="actions" style="margin:0 0 14px"><button class="btn ${t.stage === 'a_fazer' ? 'btn-red' : 'btn-ghost'}" id="prod">${t.stage === 'a_fazer' ? `${I.arrow} Iniciar produção` : 'Voltar para A fazer'}</button></div>` : ''}
       ${canMark && t.stage !== 'concluido' ? `
       <div class="field"><label>Como ficou essa demanda hoje?</label>
         <div class="status-opts" id="so">${opts.map(([k, l, h]) => `<button type="button" data-v="${k}" class="${status === k ? 'on' : ''}"><span class="chk"></span><span><b>${l}</b><small>${h}</small></span></button>`).join('')}</div>
@@ -266,7 +267,7 @@ export function taskSheet(t, onDone) {
       <div class="err" id="fl-err"></div>
       <div class="actions" style="margin-top:4px" id="fl">${flowActions.map(([a, l, c]) => `<button class="btn ${c}" data-a="${a}">${l}${a === 'aprovar' ? ' ' + I.arrow : ''}</button>`).join('')}</div>` : ''}
       ${rev && t.stage === 'revisao_cliente' ? `<div class="appr card glow" id="appr"><p class="muted" style="font-size:13px">Carregando link do cliente…</p></div>` : ''}
-      ${!rev || !['revisao_interna', 'revisao_cliente'].includes(t.stage) ? `<div class="ap-box"><p>${t.stage === 'a_fazer' || t.stage === 'em_alteracao' ? 'Quando a demanda for marcada como finalizada, ela vai para a revisão interna e depois para o cliente aprovar.' : t.stage === 'agendamento' ? 'Aprovado pelo cliente. Agora é confirmar o agendamento na aba Detalhes.' : t.stage === 'concluido' ? 'Conteúdo aprovado e concluído.' : 'Acompanhe aqui as rodadas de aprovação.'}</p></div>` : ''}
+      ${!rev || !['revisao_interna', 'revisao_cliente'].includes(t.stage) ? `<div class="ap-box"><p>${['a_fazer', 'em_producao', 'em_alteracao'].includes(t.stage) ? 'Quando a demanda for marcada como finalizada, ela vai para a revisão interna e depois para o cliente aprovar.' : t.stage === 'agendamento' ? 'Aprovado pelo cliente. Agora é confirmar o agendamento na aba Detalhes.' : t.stage === 'concluido' ? 'Conteúdo aprovado e concluído.' : 'Acompanhe aqui as rodadas de aprovação.'}</p></div>` : ''}
       <div class="section-title"><h2>Rodadas de aprovação</h2></div>
       <div id="rounds"><p class="muted" style="font-size:13px">Carregando…</p></div>
     </section>
@@ -303,13 +304,20 @@ export function taskSheet(t, onDone) {
         document.body.classList.remove('sheet-instant');
       }, 30);
     };
+    const prodBtn = $('#prod', root);
+    if (prodBtn) prodBtn.onclick = (e) => busy(e.currentTarget, async () => {
+      const to = t.stage === 'a_fazer' ? 'em_producao' : 'a_fazer';
+      try { await api.startTask(t.id, to === 'em_producao'); toast(`Movida para ${STAGE[to]}.`); reopen({ ...t, stage: to, stage_at: new Date().toISOString() }); }
+      catch (er) { toast(er.message); }
+    });
     const st = $('#ts-st', root);
     if (st) st.onchange = async () => {
       const to = st.value;
       if (to === t.stage) return;
       st.disabled = true;
       try {
-        await api.review(t.id, 'mover', '', to);
+        if (['a_fazer', 'em_producao'].includes(to) && ['a_fazer', 'em_producao'].includes(t.stage)) await api.startTask(t.id, to === 'em_producao');
+        else await api.review(t.id, 'mover', '', to);
         toast(`Movida para ${STAGE[to]}.`);
         reopen({ ...t, stage: to, stage_at: new Date().toISOString() });
       } catch (er) { toast(er.message); st.value = t.stage; st.disabled = false; }

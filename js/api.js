@@ -173,6 +173,7 @@ function supabaseApi() {
       return () => sb.removeChannel(ch);
     },
     async review(id, action, note = '', stage = null) { ok(await sb.rpc('review_task', { p_id: id, p_action: action, p_note: note, p_stage: stage })); },
+    async startTask(id, start = true) { ok(await sb.rpc('start_task', { p_id: id, p_start: start })); },
     async updateProfile(id, patch) { return ok(await sb.from('profiles').update(patch).eq('id', id).select().single()); },
     async automations() { return ok(await sb.from('automations').select('*').order('updated_at', { ascending: false })); },
     async saveAutomation(a) {
@@ -481,7 +482,7 @@ function demoApi() {
     mk('Aprovar orçamento do cliente', 'u1', 'incompleta', 'urgente', { justification: 'Aguardando retorno do financeiro.', carried_from: 'x', client_id: 'c2' }),
     mk('Reunião de alinhamento com o time', 'u1', 'pendente', 'baixa', { due_date: addDays(t, 2) }),
     mk('Reels do lançamento', 'u4', 'finalizada', 'alta', { client_id: 'c2' }),
-    mk('Corte do podcast ep. 12', 'u4', 'pendente', 'media', { client_id: 'c3' }),
+    mk('Corte do podcast ep. 12', 'u4', 'pendente', 'media', { client_id: 'c3', stage: 'em_producao' }),
     mk('Peças do feed — novembro', 'u3', 'finalizada', 'media', { client_id: 'c1', stage: 'revisao_cliente', post_format: 'feed', post_at: new Date(Date.now() + 3 * 86400e3).toISOString(), caption: 'Seu sorriso merece cuidado de verdade 💙' }),
     mk('Logo da campanha de verão', 'u3', 'em_alteracao', 'alta', { client_id: 'c4', stage: 'em_alteracao', review_note: 'Cliente pediu o vermelho mais escuro.' }),
     mk('Stories da promoção', 'u3', 'nao_realizada', 'media', { justification: 'Briefing não chegou.', client_id: 'c3' }),
@@ -667,10 +668,10 @@ function demoApi() {
       Object.assign(x, patch);
       if (x.status === 'finalizada' && was !== 'finalizada') {
         x.completed_at = new Date().toISOString();
-        if (['a_fazer', 'em_alteracao'].includes(x.stage)) { x.stage = 'revisao_interna'; x.stage_at = x.completed_at; }
+        if (['a_fazer', 'em_producao', 'em_alteracao'].includes(x.stage)) { x.stage = 'revisao_interna'; x.stage_at = x.completed_at; }
       } else if (x.status !== 'finalizada') {
         x.completed_at = null;
-        if (was === 'finalizada' && x.stage === 'revisao_interna') x.stage = x.review_note ? 'em_alteracao' : 'a_fazer';
+        if (was === 'finalizada' && x.stage === 'revisao_interna') x.stage = x.review_note ? 'em_alteracao' : 'em_producao';
       }
       return wait(x);
     },
@@ -683,6 +684,7 @@ function demoApi() {
     async addComment(rootId, body) { const c = { id: uid(), root_id: rootId, user_id: me.id, author_name: me.name, body, from_client: false, kind: 'comentario', created_at: new Date().toISOString() }; comments.push(c); taskSubs.forEach((cb) => cb('comments', rootId)); return wait(c); },
     async deleteComment(id) { comments.splice(comments.findIndex((c) => c.id === id), 1); },
     subscribeTasks(cb) { taskSubs.add(cb); return () => taskSubs.delete(cb); },
+    async startTask(id, start = true) { const x = tasks.find((k) => k.id === id); Object.assign(x, { stage: start ? 'em_producao' : 'a_fazer', stage_at: new Date().toISOString() }); },
     async review(id, action, note = '', stage = null) {
       const x = tasks.find((k) => k.id === id);
       if (action === 'mover') { Object.assign(x, { stage, stage_at: new Date().toISOString() }); autoSchedule(x); return; }

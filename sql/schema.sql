@@ -109,7 +109,7 @@ alter table public.tasks add constraint tasks_status_check
 
 alter table public.tasks drop constraint if exists tasks_stage_check;
 alter table public.tasks add constraint tasks_stage_check
-  check (stage in ('a_fazer','em_alteracao','revisao_interna','revisao_cliente','agendamento','concluido'));
+  check (stage in ('a_fazer','em_producao','em_alteracao','revisao_interna','revisao_cliente','agendamento','concluido'));
 
 -- root_id = id da "peça" original; as cópias dos dias seguintes apontam para ela
 update public.tasks t set root_id = coalesce(
@@ -290,12 +290,12 @@ begin
   -- marcou como finalizada: a peça vai para a revisão interna
   if new.status = 'finalizada' and (tg_op = 'INSERT' or old.status <> 'finalizada') then
     new.completed_at := now();
-    if new.stage in ('a_fazer','em_alteracao') then new.stage := 'revisao_interna'; new.stage_at := now(); end if;
+    if new.stage in ('a_fazer','em_producao','em_alteracao') then new.stage := 'revisao_interna'; new.stage_at := now(); end if;
   elsif new.status <> 'finalizada' then
     new.completed_at := null;
     -- desmarcou antes de alguém revisar: volta para a etapa de produção
     if tg_op = 'UPDATE' and old.status = 'finalizada' and new.stage = 'revisao_interna' then
-      new.stage := case when new.review_note <> '' then 'em_alteracao' else 'a_fazer' end;
+      new.stage := case when new.review_note <> '' then 'em_alteracao' else 'em_producao' end;
       new.stage_at := now();
     end if;
   end if;
@@ -331,7 +331,12 @@ begin
                         when 'agendamento'     then 'concluido' else null end;
     if nxt is null then raise exception 'Esta etapa não pode ser aprovada'; end if;
   elsif p_action = 'mover' then
-    if p_stage not in ('revisao_interna','revisao_cliente','agendamento','concluido') then
+    -- A fazer <-> Em produção: só enquanto a peça ainda não foi entregue
+    if p_stage in ('a_fazer','em_producao') then
+      if t.stage not in ('a_fazer','em_producao') then
+        raise exception 'Essa peça já foi entregue. Use "Em alteração" para devolver.';
+      end if;
+    elsif p_stage not in ('revisao_interna','revisao_cliente','agendamento','concluido') then
       raise exception 'Etapa inválida';
     end if;
     nxt := p_stage;
@@ -342,6 +347,21 @@ begin
          review_note = case when coalesce(p_note,'') <> '' then p_note else review_note end
    where id = t.id;
 end $$;
+
+-- Iniciar / pausar a produção (o responsável ou a equipe de revisão): A fazer <-> Em produção
+create or replace function public.start_task(p_id uuid, p_start boolean default true)
+returns void language plpgsql security definer set search_path = public as $$
+declare t public.tasks;
+begin
+  select * into t from public.tasks where id = p_id;
+  if not found then raise exception 'Tarefa não encontrada'; end if;
+  if t.assigned_to is distinct from auth.uid() and not public.is_reviewer() then raise exception 'Sem permissão'; end if;
+  if t.stage not in ('a_fazer','em_producao') then raise exception 'Essa peça já saiu da produção'; end if;
+  perform set_config('app.bypass', 'on', true);
+  update public.tasks set stage = case when p_start then 'em_producao' else 'a_fazer' end, stage_at = now()
+   where root_id = t.root_id and stage in ('a_fazer','em_producao');
+end $$;
+grant execute on function public.start_task(uuid, boolean) to authenticated;
 
 -- Confirmação do agendamento (social media, gestora ou admin), na etapa Agendamento
 create or replace function public.confirm_schedule(p_id uuid, p_post_at timestamptz, p_caption text, p_format text)

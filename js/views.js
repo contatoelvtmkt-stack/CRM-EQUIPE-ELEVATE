@@ -7,7 +7,7 @@ import { AVATARS, avatarSVG, avatarName, runnerSVG, TURTLE_SVG } from './avatars
 import {
   I, ROLES, STAGES, STAGE, WD, SWATCH, state, isManager, isReviewer, person, clientName, $, esc, firstName, initials,
   dObj, fmtShort, fmtDay, weekStart, sortTasks, summary, saudacao, face, toast, openSheet, countUp, busy, emptyBox, hhmm, ago, isLate
-, theme, feature } from './ui.js';
+, theme, feature, rich, fmtBar } from './ui.js';
 import { taskCard, kCard, taskSheet, newTaskSheet } from './tasks.js';
 import { donut, weekBars } from './charts.js';
 import { datasEntre } from './datas.js';
@@ -301,7 +301,7 @@ export async function viewFluxo() {
         <select class="input" id="fc" aria-label="Filtrar por cliente"><option value="">Todos os clientes</option>
           ${state.clients.map((c) => `<option value="${c.id}" ${state.fluxoClient === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
       </div>
-      <p class="drag-hint rise" style="--i:2"><span class="d-only">Arraste os cards entre as etapas para atualizar.</span><span class="m-only">Segure um card e arraste até uma etapa acima para mover.</span></p>
+      <p class="drag-hint rise" style="--i:2"><span class="d-only">Arraste os cards entre as etapas para atualizar.</span><span class="m-only">Deslize para o lado para ver as etapas. Segure um card e arraste para mudar de etapa.</span></p>
       <div class="chips" id="chips"></div>
       <div class="kanban" id="kb"></div>
     </div>`;
@@ -314,11 +314,11 @@ export async function viewFluxo() {
     $('#chips').innerHTML = STAGES.map(([k, l]) => `<button data-k="${k}" class="${state.fluxoStage === k ? 'on' : ''}">${l}<b>${by[k].length}</b></button>`).join('');
     const mins = minCols();
     const kb = $('#kb');
-    kb.style.gridTemplateColumns = matchMedia('(min-width: 1000px)').matches
-      ? STAGES.map(([k]) => (mins.has(k) ? '50px' : 'minmax(168px, 1fr)')).join(' ') : '';
+    kb.style.gridTemplateColumns = '';
     kb.innerHTML = STAGES.map(([k, l]) => `<section class="kcol ${state.fluxoStage === k ? 'on' : ''} ${mins.has(k) ? 'min' : ''}" data-k="${k}">
-      <div class="kcol-head"><span>${l}</span><b>${by[k].length}</b><button class="kmin" data-min="${k}" title="${mins.has(k) ? 'Abrir etapa' : 'Minimizar etapa'}" aria-label="${mins.has(k) ? 'Abrir' : 'Minimizar'} ${l}">${mins.has(k) ? I.plus : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M5 12h14"/></svg>'}</button></div>
+      <div class="kcol-head"><span class="kst">${l}</span><b>${by[k].length}</b><button class="kmin" data-min="${k}" title="${mins.has(k) ? 'Abrir etapa' : 'Minimizar etapa'}" aria-label="${mins.has(k) ? 'Abrir' : 'Minimizar'} ${l}">${mins.has(k) ? I.plus : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M5 12h14"/></svg>'}</button></div>
       ${by[k].length ? by[k].map((t, i) => kCard(t, i)).join('') : `<p class="muted" style="font-size:13px;padding:14px 4px">${q || state.fluxoClient ? 'Nada encontrado.' : 'Nada nesta etapa.'}</p>`}
+      ${k === 'a_fazer' ? `<button class="kadd" data-add>${I.plus} Nova tarefa</button>` : ''}
     </section>`).join('');
   };
   draw();
@@ -331,6 +331,7 @@ export async function viewFluxo() {
     const mn = e.target.closest('[data-min]');
     if (mn) { e.stopPropagation(); toggleMinCol(mn.dataset.min); return draw(); }
     if (e.target.closest('.kcol.min') && !e.target.closest('[data-id]')) { toggleMinCol(e.target.closest('.kcol').dataset.k); return draw(); }
+    if (e.target.closest('[data-add]')) return newTaskSheet({}, () => viewFluxo());
     if (dragJustEnded) return;
     const b = e.target.closest('[data-id]'); if (b) taskSheet(items.find((t) => t.id === b.dataset.id), () => viewFluxo());
   };
@@ -541,7 +542,7 @@ export async function viewChat() {
         : `<a href="${esc(url)}" target="_blank" rel="noopener"><img class="msg-media" src="${esc(url)}" alt="Foto enviada por ${esc(firstName(p.name))}" loading="lazy"></a>`;
       return `${sep}<div class="msg ${mine ? 'mine' : ''} ${same ? 'cont' : ''}">
         ${same ? '' : `<div class="who-m">${face(p, 22)}<b>${mine ? 'Você' : esc(p.name)}</b><span>${hhmm(m.created_at)}</span></div>`}
-        ${media}${m.body ? `<div class="bubble-m">${esc(m.body)}</div>` : ''}</div>`;
+        ${media}${m.body ? `<div class="bubble-m">${rich(m.body)}</div>` : ''}</div>`;
     }).join('') : emptyBox('Nenhuma mensagem ainda.<br>Dê um oi para o time!');
     box.scrollTop = box.scrollHeight;
   };
@@ -550,6 +551,7 @@ export async function viewChat() {
   unsubChat = api.subscribeMessages(() => load());
   const poll = setInterval(() => { if (state.tab !== 'chat') { clearInterval(poll); if (unsubChat) { unsubChat(); unsubChat = null; } return; } load(); }, 15000);
   const ta = $('#cm');
+  fmtBar(ta, $('#cf'));
   let files = [];
   const MAX = 50 * 1024 * 1024;
   const drawPrev = () => {

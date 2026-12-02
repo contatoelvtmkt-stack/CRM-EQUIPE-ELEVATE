@@ -1540,3 +1540,43 @@ body::after {
 .kcard .foot .tag { flex: none; white-space: nowrap; }
 .tag { max-width: 100%; }
 .cfg-matrix { overflow-x: auto; }
+
+/* ---------- Kanban no estilo ClickUp (computador e celular) ---------- */
+.kanban { display: flex !important; gap: 12px; overflow-x: auto; align-items: flex-start; padding: 4px 2px 14px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.kanban .kcol { display: flex !important; flex-direction: column; gap: 8px; flex: 0 0 290px; min-height: 160px; padding: 10px; background: rgba(24,24,24,.55); border: 1px solid var(--line); border-top: 3px solid var(--kc, #6b6b6b); scroll-snap-align: start; }
+.kanban .kcol.min { flex-basis: 52px; }
+.kcol[data-k=a_fazer] { --kc: #8a8a8a; } .kcol[data-k=em_alteracao] { --kc: #e8913a; } .kcol[data-k=revisao_interna] { --kc: #9b5de5; }
+.kcol[data-k=revisao_cliente] { --kc: #2b8fd6; } .kcol[data-k=agendamento] { --kc: #e0b100; } .kcol[data-k=concluido] { --kc: #2fb37a; }
+.kanban .kcol-head { display: flex; align-items: center; gap: 8px; padding: 0 0 8px; border-bottom: 0; margin-bottom: 0; }
+.kanban .kcol-head .kst { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 500; letter-spacing: .05em; text-transform: uppercase; color: #fff; background: var(--kc); padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.kanban .kcol-head b { background: transparent !important; box-shadow: none !important; color: var(--muted); font-weight: 500; min-width: 0; }
+.kanban .kcol-head .kmin { margin-left: auto; }
+.kanban .kcol.min .kcol-head .kst { writing-mode: vertical-rl; transform: rotate(180deg); padding: 8px 4px; }
+.kadd { display: flex; align-items: center; gap: 6px; justify-content: center; height: 38px; color: var(--muted); border: 1px dashed var(--line-hi); font-size: 13px; transition: .15s; }
+.kadd:hover { color: var(--white); border-color: var(--red); }
+.kadd svg { width: 14px; height: 14px; }
+.kcard { padding: 12px; }
+.kcard .kc-cl { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--white); font-size: 12px; }
+.kcard .kc-cl .cname { color: var(--muted); }
+.kcard.has-cc .cname::before { display: none; }
+.kcard .foot { gap: 6px; }
+.kcard .kc-due { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.kcard .kc-due svg { width: 12px; height: 12px; }
+.kcard .kc-due.late { color: var(--red-hi); }
+.kcard .foot .kc-ago { margin-left: auto; }
+.cav { display: inline-grid; place-items: center; border-radius: 50%; overflow: hidden; flex: none; color: #fff; font-weight: 500; line-height: 1; letter-spacing: -.02em; }
+.cav img { width: 100%; height: 100%; object-fit: cover; }
+.task .client { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 999px) {
+  .chips { display: none !important; }
+  .kanban .kcol { flex-basis: min(84vw, 320px); }
+  .kanban .kcol.min { flex-basis: 52px; }
+}
+[data-theme=light] .kanban .kcol { background: rgba(255,255,255,.7); }
+
+/* barra de formatação: negrito, itálico e riscado */
+.fmt-bar { display: flex; gap: 4px; margin: 0 0 6px; }
+.fmt-bar button { width: 30px; height: 28px; display: grid; place-items: center; border: 1px solid var(--line); background: var(--s1); color: var(--muted); font-size: 13px; font-family: Georgia, 'Times New Roman', serif; transition: .15s; }
+.fmt-bar button:hover { color: var(--white); border-color: var(--red); }
+.fmt-bar b { font-weight: 700; } .fmt-bar i { font-style: italic; }
+.ts-desc b, .bubble-m b, .cmt p b { font-weight: 600; }

@@ -2,7 +2,7 @@ import { api, todayBR } from './api.js';
 import { quickAutoHtml, bindQuickAuto, readQuickAuto, createQuickAuto, postAutomation } from './automacoes.js';
 import {
   I, PRIOS, STATUS, STAGE, ROLES, FORMATS, state, isManager, isReviewer, person, clientName, $, esc, firstName,
-  fmtShort, fmtPost, toLocalInput, fromLocalInput, isLate, ago, face, toast, openSheet, busy, clientColor, hhmm, feature
+  fmtShort, fmtPost, toLocalInput, fromLocalInput, isLate, ago, face, toast, openSheet, busy, clientColor, hhmm, feature, clientAvatar, rich, fmtBar
 } from './ui.js';
 
 const clientOf = (id) => state.clients.find((c) => c.id === id) || null;
@@ -26,7 +26,7 @@ export function taskCard(t, { showWho = false, i = 0 } = {}) {
     <span class="chk">${t.status === 'finalizada' ? I.check : t.status === 'nao_realizada' ? I.x : ''}</span>
     <span class="body">
       <h3>${esc(t.title)}</h3>
-      ${cl ? `<span class="client">${esc(cl)}</span>` : ''}
+      ${cl ? `<span class="client">${clientAvatar(clientOf(t.client_id), 18)}${esc(cl)}</span>` : ''}
       <span class="meta">
         <span class="tag p-${t.priority}">${PRIOS[t.priority]}</span>
         <span class="tag ${late ? 'late' : ''}">${late ? 'Atrasada · ' : 'Prazo '}${fmtShort(t.due_date)}</span>
@@ -44,15 +44,16 @@ export function taskCard(t, { showWho = false, i = 0 } = {}) {
 // Cartão do fluxo de conteúdo
 export function kCard(t, i = 0) {
   const p = person(t.assigned_to);
-  const cl = clientName(t.client_id);
+  const c = clientOf(t.client_id);
+  const late = isLate(t) && t.stage !== 'concluido';
   return `<button class="kcard card rise ${t.client_id ? 'has-cc' : ''}" style="--i:${i};${ccStyle(t)}" data-id="${t.id}">
-    <span class="top-row"><span class="cname">${cl ? esc(cl) : 'Sem cliente'}</span><span class="tag p-${t.priority}">${PRIOS[t.priority]}</span></span>
+    <span class="top-row"><span class="kc-cl">${c ? clientAvatar(c, 20) : ''}<span class="cname">${c ? esc(c.name) : 'Sem cliente'}</span></span><span class="tag p-${t.priority}">${PRIOS[t.priority]}</span></span>
     <h4>${esc(t.title)}</h4>
     ${t.post_format || t.post_at ? `<span class="meta" style="margin-top:6px">${t.post_format ? `<span class="tag">${FORMATS[t.post_format]}</span>` : ''}${t.post_at ? `<span class="tag">${I.calendar}${fmtPost(t.post_at)}</span>` : ''}</span>` : ''}
     ${t.stage === 'agendamento' ? `<span class="meta" style="margin-top:6px">${t.scheduled_at ? (pubTag(t) || `<span class="tag solid">${I.check} Agendado</span>`) : '<span class="tag late">Aguardando confirmação</span>'}</span>` : ''}
     ${t.stage === 'concluido' && t.publish_status === 'publicado' ? `<span class="meta" style="margin-top:6px">${pubTag(t)}</span>` : ''}
     ${t.stage === 'em_alteracao' && t.review_note ? `<p class="note">${esc(t.review_note)}</p>` : ''}
-    <span class="foot">${face(p, 22)}<span>${esc(firstName(p.name))}</span><span class="tag ${isLate(t) && t.stage !== 'concluido' ? 'late' : ''}">${I.clock}${ago(t.stage_at)}</span></span>
+    <span class="foot">${face(p, 22)}<span class="kc-who">${esc(firstName(p.name))}</span>${t.due_date ? `<span class="kc-due ${late ? 'late' : ''}" title="Prazo">${I.calendar}${fmtShort(t.due_date)}</span>` : ''}<span class="tag kc-ago" title="Nesta etapa há">${I.clock}${ago(t.stage_at)}</span></span>
   </button>`;
 }
 
@@ -227,7 +228,7 @@ export function taskSheet(t, onDone) {
         <span class="tag ${isLate(t) ? 'late' : ''}">Prazo ${fmtShort(t.due_date)}</span>
         ${t.carried_from ? '<span class="tag carry">Do dia anterior</span>' : ''}
       </div>
-      ${t.description ? `<p class="ts-desc">${esc(t.description)}</p>` : ''}
+      ${t.description ? `<p class="ts-desc">${rich(t.description)}</p>` : ''}
       ${t.review_note && ['em_alteracao'].includes(t.stage) ? `<p class="just alt" style="border-left:2px solid var(--white);padding-left:10px;margin-bottom:16px;line-height:1.5"><b>Ajuste pedido:</b> ${esc(t.review_note)}</p>` : ''}
       <div class="person card" style="margin-bottom:16px">${face(p, 36)}<span class="info"><b>${esc(p.name)}${mine ? ' (você)' : ''}</b><small>Responsável · ${ROLES[p.role]}</small></span></div>
       ${doneBlock}${schedBlock || pubInfo}
@@ -452,7 +453,7 @@ async function roundsBlock(root, rootId) {
     box.innerHTML = list.length ? list.map((c, i) => `<div class="round ${c.kind}">
       <span class="rn">${i + 1}</span>
       <div><b>${c.kind === 'aprovacao' ? 'Aprovado' : 'Alteração pedida'}${c.from_client ? ' pelo cliente' : ''}</b><small>${esc(c.from_client ? (c.author_name || 'Cliente') : firstName(person(c.user_id).name))} · ${ago(c.created_at)}</small>
-      ${c.kind === 'alteracao' ? `<p>${esc(c.body)}</p>` : ''}</div></div>`).join('') : '<p class="muted" style="font-size:13px;text-align:center;padding:12px">Nenhuma rodada de aprovação ainda.</p>';
+      ${c.kind === 'alteracao' ? `<p>${rich(c.body)}</p>` : ''}</div></div>`).join('') : '<p class="muted" style="font-size:13px;text-align:center;padding:12px">Nenhuma rodada de aprovação ainda.</p>';
   } catch { box.innerHTML = ''; }
 }
 
@@ -474,7 +475,7 @@ function commentsBlock(root, rootId) {
         ${c.from_client ? `<span class="cmt-av">${esc((c.author_name || 'C').slice(0, 1).toUpperCase())}</span>` : mine ? '' : face(p || { name: c.author_name }, 30)}
         <div><div class="who-m"><b>${c.from_client ? esc(c.author_name || 'Cliente') + ' · cliente' : mine ? 'Você' : esc(firstName(p?.name || c.author_name))}</b><span>${ago(c.created_at)}</span>${tag}
           ${mine || isManager() ? `<button class="x" data-dc="${c.id}" aria-label="Apagar comentário">${I.x}</button>` : ''}</div>
-        <div class="bubble-m">${esc(c.body)}</div></div></div>`;
+        <div class="bubble-m">${rich(c.body)}</div></div></div>`;
     }).join('') : '<p class="muted" style="font-size:13px">Nenhum comentário ainda. Pedidos de alteração do cliente também aparecem aqui.</p>';
     box.scrollTop = box.scrollHeight;
   };
@@ -484,6 +485,7 @@ function commentsBlock(root, rootId) {
     if (d && confirm('Apagar este comentário?')) { await api.deleteComment(d.dataset.dc).catch((er) => toast(er.message)); draw(); }
   };
   const ta = $('#cm-t', root);
+  fmtBar(ta, $('#cm-f', root));
   const send = async () => {
     const body = ta.value.trim(); if (!body) return;
     ta.value = '';
@@ -591,6 +593,7 @@ export function newTaskSheet(pre = {}, onDone) {
     }
     const qaBox = $('#tf-qa', root);
     if (qaBox) postAutomation(editing ? (t.root_id || t.id) : null).then((ex) => { qaBox.innerHTML = quickAutoHtml('tfa', ex); bindQuickAuto(root, 'tfa'); });
+    fmtBar($('#tf-desc', root));
     $('#tf', root).onsubmit = (e) => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));

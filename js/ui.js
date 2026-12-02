@@ -225,6 +225,49 @@ export function clientColor(c) {
   return PALETTE[h % PALETTE.length];
 }
 
+// bolinha com a foto (ou as iniciais) do cliente
+export function clientAvatar(c, size = 22) {
+  if (!c) return '';
+  const ini = (c.name || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+  return c.logo_url
+    ? `<span class="cav" style="width:${size}px;height:${size}px"><img src="${esc(c.logo_url)}" alt="" loading="lazy"></span>`
+    : `<span class="cav" style="width:${size}px;height:${size}px;background:${clientColor(c)};font-size:${Math.max(8, Math.round(size * .4))}px">${esc(ini)}</span>`;
+}
+
+// texto com *negrito*, _itálico_ e ~riscado~ (o mesmo jeito do WhatsApp)
+export function rich(text = '') {
+  const e = esc(text);
+  const wrap = (s, ch, tag) => s.replace(new RegExp(`(^|[\\s(>"'])\\${ch}(?=\\S)([^\\${ch}\\n]*?\\S)\\${ch}(?=$|[\\s.,!?;:)<"'])`, 'gm'), `$1<${tag}>$2</${tag}>`);
+  return wrap(wrap(wrap(e, '*', 'b'), '_', 'i'), '~', 's');
+}
+// barra de formatação para um campo de texto (botões e atalhos Ctrl/Cmd + B, I e Shift+X)
+export function fmtBar(ta, anchor = ta) {
+  if (!ta || ta.dataset.fmt) return;
+  ta.dataset.fmt = '1';
+  anchor.insertAdjacentHTML('beforebegin', `<div class="fmt-bar" role="toolbar" aria-label="Formatação">
+    <button type="button" data-f="*" title="Negrito (Ctrl+B)"><b>B</b></button><button type="button" data-f="_" title="Itálico (Ctrl+I)"><i>I</i></button><button type="button" data-f="~" title="Riscado (Ctrl+Shift+X)"><s>S</s></button></div>`);
+  const bar = anchor.previousElementSibling;
+  const apply = (m) => {
+    const a = ta.selectionStart, b = ta.selectionEnd, v = ta.value;
+    let sel = v.slice(a, b);
+    if (!sel) { ta.setRangeText(m + m, a, b, 'end'); ta.selectionStart = ta.selectionEnd = a + 1; }
+    else {
+      const lead = sel.match(/^\s*/)[0], trail = sel.match(/\s*$/)[0]; sel = sel.trim();
+      const on = sel.startsWith(m) && sel.endsWith(m) && sel.length > 1;
+      const out = lead + (on ? sel.slice(1, -1) : m + sel + m) + trail;
+      ta.setRangeText(out, a, b, 'select');
+    }
+    ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  bar.addEventListener('mousedown', (e) => e.preventDefault());
+  bar.onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) apply(b.dataset.f); };
+  ta.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    if (k === 'b') { e.preventDefault(); apply('*'); } else if (k === 'i') { e.preventDefault(); apply('_'); } else if (k === 'x' && e.shiftKey) { e.preventDefault(); apply('~'); }
+  });
+}
+
 // dica flutuante dos gráficos
 export function tip(el, html) {
   let t = $('#tip');

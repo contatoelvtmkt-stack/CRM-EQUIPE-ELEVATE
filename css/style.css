@@ -1510,3 +1510,12 @@ body::after {
 [data-theme=light] .app::before { background: #f3f3f3; }
 .rep-view { padding-top: env(safe-area-inset-top, 0px); }
 .meet-pop { top: calc(16px + env(safe-area-inset-top, 0px)); }
+
+/* nomes longos: não saem das caixas (quebram em até 2 linhas onde há espaço, ou terminam em "…") */
+.acct-menu { width: min(320px, calc(100vw - 24px)); }
+.acct-menu .am-head div { flex: 1; }
+.acct-menu .am-head b { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.acct-menu .am-head small { flex-wrap: wrap; }
+.profile-head h1 { overflow-wrap: anywhere; text-align: center; }
+.person .info b, .person .info small, .cfg-person .info b, .cfg-person .info small, .rk-row b, .kcard b, .msg .who, .ag-ev b, .vg-ev b { overflow-wrap: anywhere; }
+.info, .person .info, .cfg-person .info { min-width: 0; }

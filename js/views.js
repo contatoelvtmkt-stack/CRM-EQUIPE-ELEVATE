@@ -413,6 +413,27 @@ export async function viewFluxo() {
       });
     };
   });
+  // clicar no fundo do quadro, segurar e arrastar: movimenta a visão para os lados, para cima e para baixo (como no Trello)
+  (() => {
+    const kb = $('#kb'); let pan = null;
+    kb.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      if (e.target.closest('.kcard, button, a, input, select, textarea')) return;
+      const sc = document.scrollingElement;
+      pan = { x: e.clientX, y: e.clientY, left: kb.scrollLeft, top: sc.scrollTop, moved: false };
+      kb.classList.add('panning');
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!pan) return;
+      const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+      if (!pan.moved && Math.hypot(dx, dy) < 4) return;
+      pan.moved = true; e.preventDefault();
+      kb.scrollLeft = pan.left - dx;
+      document.scrollingElement.scrollTop = pan.top - dy;
+    });
+    const stop = () => { if (pan) { kb.classList.remove('panning'); pan = null; } };
+    window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
+  })();
   enableDrag($('.page', view()), (id, target, orderIds) => moveTo(items.find((t) => t.id === id), target, orderIds));
 }
 

@@ -1702,3 +1702,6 @@ body::after {
 .kl-cl .cav { box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
 @media (max-width: 760px) { .kl-r { grid-template-columns: 18px minmax(0, 1fr) auto; } .kl-who span { display: none; } }
 .kanban .kcard.drag-src { display: none; }
+/* Quadro: segurar no fundo e arrastar para movimentar a visão */
+@media (pointer: fine) { .kanban { cursor: grab; } .kanban .kcard { cursor: pointer; } .kanban.panning { cursor: grabbing; user-select: none; } .kanban.panning * { user-select: none; } }
+.kanban.panning { scroll-snap-type: none !important; scroll-behavior: auto; } @media (pointer: fine) { .kanban { scroll-snap-type: none; } }

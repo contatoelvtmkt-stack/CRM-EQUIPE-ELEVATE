@@ -154,7 +154,7 @@ async function approvalBlock(root, t) {
 export function taskSheet(t, onDone) {
   const done = onDone || (() => state.render());
   const mine = t.assigned_to === state.me.id;
-  const canEdit = isManager() || mine;
+  const canEdit = isManager() || isReviewer() || mine;
   const canDelete = isManager() || t.created_by === state.me.id;
   const rev = isReviewer();
   const p = person(t.assigned_to);
@@ -507,7 +507,7 @@ export function newTaskSheet(pre = {}, onDone) {
   const editing = !!pre.id;
   const t = { title: '', description: '', priority: 'media', task_date: state.tab === 'visao' ? state.date : todayBR(), due_date: '', assigned_to: state.me.id, client_id: '', ...pre };
   if (!t.due_date) t.due_date = t.task_date;
-  const ppl = isManager() ? state.people : [];
+  const ppl = isManager() || (pre.id && isReviewer()) ? state.people : [];
   const queue = { links: [], files: [] };
   const activeClients = state.clients.filter((c) => c.active || c.id === t.client_id);
   openSheet(`

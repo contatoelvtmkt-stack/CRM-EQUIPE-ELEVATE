@@ -274,7 +274,8 @@ begin
     end if;
   end if;
 
-  if tg_op = 'UPDATE' and auth.uid() is not null and not public.is_manager() then
+  -- administrador, gestão e social media (equipe de revisão) editam qualquer tarefa por completo
+  if tg_op = 'UPDATE' and auth.uid() is not null and not public.is_manager() and not public.is_reviewer() then
     -- o responsável edita o conteúdo da própria tarefa (título, detalhes, prioridade, cliente, publicação);
     -- datas, responsável e etapa continuam com a gestão
     new.task_date := old.task_date;
@@ -1220,8 +1221,8 @@ create policy "criar tarefas" on public.tasks for insert to authenticated
   with check (public.is_manager() or (public.is_member() and assigned_to = auth.uid()));
 drop policy if exists "atualizar tarefas" on public.tasks;
 create policy "atualizar tarefas" on public.tasks for update to authenticated
-  using (public.is_manager() or assigned_to = auth.uid())
-  with check (public.is_manager() or assigned_to = auth.uid());
+  using (public.is_manager() or public.is_reviewer() or assigned_to = auth.uid())
+  with check (public.is_manager() or public.is_reviewer() or assigned_to = auth.uid());
 drop policy if exists "apagar tarefas" on public.tasks;
 create policy "apagar tarefas" on public.tasks for delete to authenticated
   using (public.is_manager() or created_by = auth.uid());

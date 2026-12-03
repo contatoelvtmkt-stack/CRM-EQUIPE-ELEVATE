@@ -10,6 +10,15 @@ self.addEventListener('push', (e) => {
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (d.kind === 'tarefa') {
+      // tarefa mudou de etapa (com o CRM aberto, o pop-up com som aparece pelo próprio CRM)
+      await self.registration.showNotification(d.title || 'Tarefa', {
+        body: d.body || '', icon: 'assets/img/icon-512.png', badge: 'assets/img/favicon-32.png',
+        tag: d.tag || 'tarefa', renotify: true, vibrate: [90, 50, 90], data: d,
+        actions: [{ action: 'abrir', title: '📂 Abrir tarefa' }]
+      });
+      return;
+    }
     if (d.kind === 'reuniao') {
       // aviso de reunião (15 min antes ou resumo do dia)
       wins.forEach((w) => w.postMessage({ type: 'reuniao', ...d }));
@@ -37,6 +46,12 @@ self.addEventListener('notificationclick', (e) => {
   const d = e.notification.data || {};
   e.notification.close();
   e.waitUntil((async () => {
+    if (d.kind === 'tarefa') {
+      const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const w = wins.find((x) => x.url.startsWith(self.registration.scope));
+      if (w) { await w.focus(); w.postMessage({ type: 'tarefa', task: d.task }); return; }
+      return self.clients.openWindow(new URL(`./?task=${encodeURIComponent(d.task || '')}`, self.registration.scope).href);
+    }
     if (d.kind === 'reuniao') {
       if (d.url && e.action !== 'agenda') return self.clients.openWindow(d.url);
       const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

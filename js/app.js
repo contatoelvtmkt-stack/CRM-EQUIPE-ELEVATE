@@ -11,7 +11,7 @@ import { viewClientes } from './clientes.js';
 import { viewPosts, viewRedes } from './posts.js';
 import { viewOnboarding } from './onboarding.js';
 import { viewAutomacoes } from './automacoes.js';
-import { newTaskSheet } from './tasks.js';
+import { newTaskSheet, taskSheet } from './tasks.js';
 import { viewVisao, viewHoje, viewPainel, viewFluxo, viewRanking, viewChat, viewEnergia, viewEquipe, viewPerfil, viewMais, viewRelatorios, viewSatisfacao } from './views.js';
 import { viewSaldos, viewFinanceiro, loadLowBalances, lowBalancePopup, isAdsTeam } from './admin.js';
 
@@ -49,6 +49,37 @@ const TAB_KEY = 'elvt-tab';
 function readTab() { try { return localStorage.getItem(TAB_KEY); } catch { return null; } }
 function saveTab() { try { localStorage.setItem(TAB_KEY, state.tab); } catch { /* */ } }
 
+// avisos de tarefa que mudou de etapa: pop-up com som (o push no celular vem pelo service worker)
+let ntUnsub = null;
+function startNotices() {
+  if (ntUnsub || !api.subscribeNotices) return;
+  ntUnsub = api.subscribeNotices(state.me.id, (n) => taskPopup(n));
+}
+async function openTask(id) {
+  try { const t = await api.taskById(id); if (t) taskSheet(t); else toast('Essa tarefa não está mais disponível.'); }
+  catch (e) { toast(e.message); }
+}
+function taskPopup(n) {
+  if (!n) return;
+  let box = document.querySelector('.tn-stack');
+  if (!box) { box = document.createElement('div'); box.className = 'tn-stack'; document.body.appendChild(box); }
+  const el = document.createElement('div');
+  el.className = 'tn-pop card rise';
+  el.innerHTML = `<b></b><p></p><div class="two"><button class="btn btn-red btn-sm" data-n="open">Abrir tarefa ${I.arrow}</button><button class="btn btn-ghost btn-sm" data-n="x">Fechar</button></div>`;
+  el.querySelector('b').textContent = n.title || 'Tarefa mudou de etapa';
+  el.querySelector('p').textContent = n.body || '';
+  box.prepend(el);
+  [...box.children].slice(4).forEach((x) => x.remove());
+  chime();
+  if (navigator.vibrate) navigator.vibrate([90, 50, 90]);
+  el.onclick = (ev) => {
+    const b = ev.target.closest('[data-n]'); if (!b) return;
+    el.remove();
+    if (b.dataset.n === 'open' && n.task_id) openTask(n.task_id);
+  };
+  setTimeout(() => el.remove(), 60e3);
+}
+
 // atualização em tempo real: quando alguém mexe numa tarefa, recarrega a tela
 let rtTimer = null, rtPending = false, rtUnsub = null;
 function startRealtime() {
@@ -78,6 +109,9 @@ async function enter() {
   if (jq !== null) { const qs = new URLSearchParams(location.search); qs.delete('jer'); history.replaceState(null, '', `${location.pathname}${qs.toString() ? '?' + qs : ''}${location.hash}`); setTimeout(() => showJeremias({ slot: jq || undefined, force: true }), 1200); }
   else setTimeout(maybeJeremias, 4000);
   startRealtime();
+  startNotices();
+  const tq = new URLSearchParams(location.search).get('task');
+  if (tq) { const qs = new URLSearchParams(location.search); qs.delete('task'); history.replaceState(null, '', `${location.pathname}${qs.toString() ? '?' + qs : ''}${location.hash}`); setTimeout(() => openTask(tq), 900); }
   // saldo baixo nas contas de anúncios (admin e gestor de tráfego)
   if (isAdsTeam()) loadLowBalances().then(() => { updateBadges(); if (feature('alerta_saldo')) lowBalancePopup((tab) => { state.tab = tab; render(); }); });
 }
@@ -433,6 +467,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
   if (e.data?.type === 'jeremias' && state.me && feature('lembrete_jeremias') !== false) showJeremias({ slot: e.data.slot, body: e.data.body, force: e.data.open });
   if (e.data?.type === 'reuniao' && state.me) meetingPopup(e.data);
   if (e.data?.type === 'goto' && state.me) { state.tab = e.data.tab; render(); }
+  if (e.data?.type === 'tarefa' && state.me && e.data.task) openTask(e.data.task);
 });
 
 // aviso de reunião com o CRM aberto: pop-up com som e botão para entrar

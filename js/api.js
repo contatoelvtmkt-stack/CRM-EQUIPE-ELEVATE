@@ -172,6 +172,14 @@ function supabaseApi() {
         .subscribe();
       return () => sb.removeChannel(ch);
     },
+    // avisos de tarefa que mudou de etapa (só os meus)
+    subscribeNotices(uid, cb) {
+      const ch = sb.channel('avisos-' + Math.random().toString(36).slice(2))
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'task_notifications', filter: `user_id=eq.${uid}` }, (p) => cb(p.new))
+        .subscribe();
+      return () => sb.removeChannel(ch);
+    },
+    async taskById(id) { return ok(await sb.from('tasks').select('*').eq('id', id).maybeSingle()); },
     async review(id, action, note = '', stage = null) { ok(await sb.rpc('review_task', { p_id: id, p_action: action, p_note: note, p_stage: stage })); },
     async startTask(id, start = true) { ok(await sb.rpc('start_task', { p_id: id, p_start: start })); },
     async updateProfile(id, patch) { return ok(await sb.from('profiles').update(patch).eq('id', id).select().single()); },
@@ -684,9 +692,12 @@ function demoApi() {
     async addComment(rootId, body) { const c = { id: uid(), root_id: rootId, user_id: me.id, author_name: me.name, body, from_client: false, kind: 'comentario', created_at: new Date().toISOString() }; comments.push(c); taskSubs.forEach((cb) => cb('comments', rootId)); return wait(c); },
     async deleteComment(id) { comments.splice(comments.findIndex((c) => c.id === id), 1); },
     subscribeTasks(cb) { taskSubs.add(cb); return () => taskSubs.delete(cb); },
+    subscribeNotices(uid, cb) { window.__elvtNotice = cb; return () => { window.__elvtNotice = null; }; },
+    async taskById(id) { return wait(tasks.find((k) => k.id === id) || null); },
     async startTask(id, start = true) { const x = tasks.find((k) => k.id === id); Object.assign(x, { stage: start ? 'em_producao' : 'a_fazer', stage_at: new Date().toISOString() }); },
     async review(id, action, note = '', stage = null) {
       const x = tasks.find((k) => k.id === id);
+      if (!x.reviewer_id) tasks.filter((k) => (k.root_id || k.id) === (x.root_id || x.id)).forEach((k) => { k.reviewer_id = me.id; });
       if (action === 'mover') {
         if (stage === 'em_alteracao') return this.review(id, 'alterar', note);
         if (['a_fazer', 'em_producao'].includes(stage) && x.status === 'finalizada') Object.assign(x, { status: 'pendente', completed_at: null });

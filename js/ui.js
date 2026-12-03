@@ -119,6 +119,12 @@ export const FEATURE_DEFAULTS = { lembrete_jeremias: true, lembrete_min: 120, al
 export const feature = (k) => (state.settings?.features?.[k] ?? FEATURE_DEFAULTS[k]);
 export const menuHidden = (tab, u = state.me) => !!u && u.role !== 'admin' && (state.settings?.menus?.[u.role] || []).includes(tab);
 export const person = (id) => state.people.find((x) => x.id === id) || { name: '—', avatar: 'alce', role: 'pendente' };
+// quem cuida da peça agora: na produção é quem faz; da revisão interna em diante é quem revisa
+// (enquanto ninguém assumiu, é a equipe de revisão: social media, gestão e admin)
+export const REVIEW_STAGES = ['revisao_interna', 'revisao_cliente', 'agendamento', 'concluido'];
+export const ownerOf = (t) => !REVIEW_STAGES.includes(t.stage) ? person(t.assigned_to)
+  : t.reviewer_id ? person(t.reviewer_id) : { id: null, name: 'Equipe de revisão', team: true, role: 'revisao' };
+export const ownerFace = (t, size = 22) => { const o = ownerOf(t); return o.team ? `<span class="team-face" style="width:${size}px;height:${size}px;max-width:${size}px" title="Social media, gestão e admin">${I.check}</span>` : face(o, size); };
 export const clientName = (id) => state.clients.find((c) => c.id === id)?.name || '';
 
 // ---------------------------------------------------------------------
@@ -234,7 +240,7 @@ export function clientAvatar(c, size = 22) {
   if (!c) return '';
   const ini = (c.name || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
   return c.logo_url
-    ? `<span class="cav" style="width:${size}px;height:${size}px"><img src="${esc(c.logo_url)}" alt="" loading="lazy"></span>`
+    ? `<span class="cav" style="width:${size}px;height:${size}px;max-width:${size}px"><img src="${esc(c.logo_url)}" alt="" loading="lazy"></span>`
     : `<span class="cav" style="width:${size}px;height:${size}px;background:${clientColor(c)};font-size:${Math.max(8, Math.round(size * .4))}px">${esc(ini)}</span>`;
 }
 

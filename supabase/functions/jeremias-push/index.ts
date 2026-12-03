@@ -6,6 +6,7 @@
 //   SW:   POST { action: 'answer', u, slot, sig, answer }     → registra a resposta tocada na notificação
 //   cron: POST { tick: true }                                 → envia a cobrança da hora para todo mundo
 //   cron: POST { meetings: true }                             → avisa as reuniões 15 min antes e manda o resumo do dia às 8h
+//   banco: POST { tasks: true }                               → envia os avisos de tarefa que mudou de etapa
 //
 // Publicar: Supabase → Edge Functions → Deploy a new function → Via Editor → nome "jeremias-push"
 // Em "Details", desligue "Enforce JWT verification" (o cron e a notificação chamam sem login; a função confere sozinha).
@@ -110,6 +111,22 @@ async function pushPeople(userIds: string[], payload: Obj) {
     }
   }));
   return sent;
+}
+
+// ---------- tarefas que mudaram de etapa ----------
+async function taskNotices() {
+  const since = new Date(Date.now() - 30 * 60e3).toISOString();
+  // "pega" os avisos pendentes (se duas chamadas chegarem juntas, cada aviso sai uma vez só)
+  const rows: Obj[] = await db(`task_notifications?pushed_at=is.null&created_at=gte.${since}&select=id`);
+  if (!rows.length) return { sent: 0 };
+  const claimed: Obj[] = await db(`task_notifications?pushed_at=is.null&id=in.(${rows.map((r) => r.id).join(',')})`, {
+    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ pushed_at: new Date().toISOString() })
+  });
+  let sent = 0;
+  for (const n of claimed) {
+    sent += await pushPeople([n.user_id], { kind: 'tarefa', title: n.title, body: n.body, task: n.task_id, tag: `tarefa-${n.root_id}` });
+  }
+  return { sent, avisos: claimed.length };
 }
 
 // ---------- reuniões ----------
@@ -221,6 +238,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, slot: `${t.date}T${t.hour}`, ...(await sendTo(people, `${t.date}T${t.hour}`, t.hour)) });
     }
     if (body.meetings) return json({ ok: true, ...(await meetings()) });
+    if (body.tasks) return json({ ok: true, ...(await taskNotices()) });
     if (body.action === 'public_key') return json({ key: (await keys()).vapid_public });
     if (body.action === 'answer') {
       if (!['ok', 'devagar'].includes(body.answer) || !body.u || !body.slot) return json({ error: 'Resposta inválida.' }, 400);

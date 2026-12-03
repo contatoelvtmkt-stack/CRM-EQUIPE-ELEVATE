@@ -279,7 +279,7 @@ begin
     -- datas, responsável e etapa continuam com a gestão
     new.task_date := old.task_date;
     new.due_date := old.due_date; new.assigned_to := old.assigned_to;
-    new.created_by := old.created_by;
+    new.created_by := old.created_by; new.reviewer_id := old.reviewer_id;
     new.stage := old.stage; new.review_note := old.review_note; new.root_id := old.root_id;
     new.scheduled_at := old.scheduled_at; new.scheduled_by := old.scheduled_by;
     new.publish_status := old.publish_status; new.publish_error := old.publish_error;
@@ -319,6 +319,11 @@ begin
   perform set_config('app.bypass', 'on', true);
   select * into t from public.tasks where id = p_id;
   if not found then raise exception 'Tarefa não encontrada'; end if;
+  -- quem revisa primeiro passa a ser o responsável da peça nas etapas de revisão em diante
+  if t.reviewer_id is null then
+    update public.tasks set reviewer_id = auth.uid() where root_id = t.root_id;
+    t.reviewer_id := auth.uid();
+  end if;
 
   if p_action = 'alterar' then
     perform public._request_change(t.id, p_note, auth.uid());
@@ -431,6 +436,8 @@ end $$;
 -- Fluxo: a versão mais recente de cada peça
 -- ordem dos cartões dentro de cada etapa do quadro (arrastar para reordenar)
 alter table public.tasks add column if not exists board_pos double precision;
+-- quem cuida da peça a partir da revisão interna (social media, gestão ou admin). Vazio = equipe de revisão toda.
+alter table public.tasks add column if not exists reviewer_id uuid references public.profiles(id) on delete set null;
 create or replace view public.pipeline with (security_invoker = true) as
   select distinct on (root_id) * from public.tasks order by root_id, created_at desc;
 
@@ -1649,3 +1656,109 @@ begin
    where t.root_id = x.id;
 end $$;
 grant execute on function public.reorder_board(uuid[]) to authenticated;
+
+
+-- =====================================================================
+-- Avisos de mudança de etapa (pop-up com som no CRM + push no celular)
+-- Recebem: o responsável atual (quem produz ou quem revisa), quem produziu,
+-- quem criou a tarefa e a gestão. Quem fez a mudança não recebe.
+-- =====================================================================
+create table if not exists public.task_notifications (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references public.profiles(id) on delete cascade,
+  task_id    uuid references public.tasks(id) on delete cascade,
+  root_id    uuid,
+  stage      text not null default '',
+  title      text not null default '',
+  body       text not null default '',
+  dedup      text unique,
+  pushed_at  timestamptz,
+  read_at    timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists task_notifications_user on public.task_notifications (user_id, created_at desc);
+alter table public.task_notifications enable row level security;
+drop policy if exists tn_select on public.task_notifications;
+create policy tn_select on public.task_notifications for select to authenticated using (user_id = auth.uid());
+drop policy if exists tn_update on public.task_notifications;
+create policy tn_update on public.task_notifications for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, update on public.task_notifications to authenticated;
+
+-- quem está na equipe de revisão (social media, gestão e admin, ou o que estiver nas Configurações)
+create or replace function public.reviewer_ids() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select id from public.profiles
+   where active and removed_at is null
+     and (role = 'admin' or role = any(public.perm_roles('reviewer', array['admin','gestora','social_media'])))
+$$;
+create or replace function public.manager_ids() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select id from public.profiles
+   where active and removed_at is null
+     and (role = 'admin' or role = any(public.perm_roles('manager', array['admin','gestora'])))
+$$;
+
+create or replace function public.task_stage_notify() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  actor uuid := auth.uid();
+  actor_name text := coalesce((select split_part(name, ' ', 1) from public.profiles where id = auth.uid()), '');
+  cli text := coalesce((select name from public.clients where id = new.client_id), '');
+  ttl text; msg text; n int := 0;
+  review_stage boolean := new.stage in ('revisao_interna','revisao_cliente','agendamento','concluido');
+begin
+  if tg_op = 'UPDATE' and old.stage is not distinct from new.stage then return null; end if;
+  if tg_op = 'INSERT' and new.stage = 'a_fazer' then return null; end if; -- tarefa nova já tem o próprio aviso de criação
+  ttl := case new.stage
+    when 'a_fazer'         then '📋 Voltou para A fazer'
+    when 'em_producao'     then '🎬 Em produção'
+    when 'revisao_interna' then '📝 Nova peça para revisão interna'
+    when 'em_alteracao'    then '✏️ Pediram alteração'
+    when 'revisao_cliente' then '📤 Enviada para o cliente aprovar'
+    when 'agendamento'     then '✅ Cliente aprovou: agendar'
+    when 'concluido'       then '🎉 Peça concluída'
+    else 'Tarefa mudou de etapa' end;
+  msg := new.title || case when cli <> '' then ' · ' || cli else '' end
+         || case when actor_name <> '' then ' — por ' || actor_name else '' end
+         || case when new.stage = 'em_alteracao' and coalesce(new.review_note, '') <> '' then E'\n' || new.review_note else '' end;
+
+  insert into public.task_notifications (user_id, task_id, root_id, stage, title, body, dedup)
+  select u, new.id, coalesce(new.root_id, new.id), new.stage, ttl, msg,
+         u::text || ':' || coalesce(new.root_id, new.id)::text || ':' || new.stage || ':' || to_char(date_trunc('minute', now()), 'YYYYMMDDHH24MI')
+    from (
+      select new.assigned_to as u                                   -- quem produz
+      union select new.created_by                                    -- quem criou
+      union select new.reviewer_id where review_stage                -- quem revisa
+      union select r from public.reviewer_ids() r                    -- a equipe de revisão, enquanto ninguém assumiu
+        where new.stage = 'revisao_interna' and new.reviewer_id is null
+      union select m from public.manager_ids() m                     -- a gestão
+    ) x
+   where u is not null and u is distinct from actor
+     and exists (select 1 from public.profiles p where p.id = u and p.active and p.removed_at is null)
+  on conflict (dedup) do nothing;
+  get diagnostics n = row_count;
+
+  -- manda o push na hora (se o pg_net não estiver ativo, o agendamento de 1 em 1 minuto envia)
+  if n > 0 then
+    begin
+      perform net.http_post(
+        url := 'https://yzpxyiisadexrwplcljp.supabase.co/functions/v1/jeremias-push',
+        headers := '{"Content-Type": "application/json"}'::jsonb,
+        body := '{"tasks": true}'::jsonb);
+    exception when others then null;
+    end;
+  end if;
+  return null;
+end $$;
+
+drop trigger if exists task_stage_notify on public.tasks;
+create trigger task_stage_notify after insert or update on public.tasks
+  for each row execute function public.task_stage_notify();
+
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'task_notifications') then
+    alter publication supabase_realtime add table public.task_notifications;
+  end if;
+end $$;

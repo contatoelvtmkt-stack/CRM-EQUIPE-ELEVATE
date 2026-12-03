@@ -1707,3 +1707,11 @@ body::after {
 .kanban.panning { scroll-snap-type: none !important; scroll-behavior: auto; } @media (pointer: fine) { .kanban { scroll-snap-type: none; } }
 /* tarefa atualizada sem "fechar e abrir" visível */
 body.sheet-instant .sheet, body.sheet-instant .overlay { animation: none !important; }
+
+/* avisos de tarefa que mudou de etapa */
+.tn-stack { position: fixed; right: 16px; bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 91; display: grid; gap: 10px; width: min(360px, calc(100vw - 32px)); }
+.tn-pop { padding: 14px 16px; border-color: var(--red); box-shadow: 0 18px 50px rgba(0,0,0,.5), 0 0 24px var(--red-glow); }
+.tn-pop b { font-weight: 500; font-size: 15px; display: block; }
+.tn-pop p { color: var(--muted); font-size: 13.5px; margin: 4px 0 12px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.team-face { flex: 0 0 auto !important; min-width: 0 !important; box-sizing: border-box; display: inline-grid; place-items: center; flex: none; background: rgba(155,93,229,.18); border: 1px solid rgba(155,93,229,.6); color: #c9a6ff; }
+.team-face svg { width: 60%; height: 60%; }

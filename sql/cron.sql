@@ -128,3 +128,20 @@ select cron.schedule(
        timeout_milliseconds := 60000
      ) $$
 );
+
+-- Avisos de tarefas que mudaram de etapa: o banco já manda na hora; isto reenvia o que ficou para trás (a cada minuto)
+do $$
+begin
+  perform cron.unschedule('avisos-tarefas');
+exception when others then null;
+end $$;
+
+select cron.schedule(
+  'avisos-tarefas',
+  '* * * * *',
+  $$ select net.http_post(
+       url := 'https://yzpxyiisadexrwplcljp.supabase.co/functions/v1/jeremias-push',
+       headers := '{"Content-Type": "application/json"}'::jsonb,
+       body := '{"tasks": true}'::jsonb
+     ) $$
+);

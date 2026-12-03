@@ -3,6 +3,7 @@ import { quickAutoHtml, bindQuickAuto, readQuickAuto, createQuickAuto, postAutom
 import {
   I, PRIOS, STATUS, STAGE, ROLES, FORMATS, state, isManager, isReviewer, person, clientName, $, esc, firstName,
   fmtShort, fmtPost, toLocalInput, fromLocalInput, isLate, ago, face, toast, openSheet, busy, clientColor, hhmm, feature, clientAvatar, rich, fmtBar
+  , ownerOf, ownerFace
 } from './ui.js';
 
 const clientOf = (id) => state.clients.find((c) => c.id === id) || null;
@@ -43,7 +44,7 @@ export function taskCard(t, { showWho = false, i = 0 } = {}) {
 
 // Cartão do fluxo de conteúdo
 export function kCard(t, i = 0) {
-  const p = person(t.assigned_to);
+  const p = ownerOf(t);
   const c = clientOf(t.client_id);
   const late = isLate(t) && t.stage !== 'concluido';
   return `<button class="kcard card rise ${t.client_id ? 'has-cc' : ''}" style="--i:${i};${ccStyle(t)}" data-id="${t.id}">
@@ -53,7 +54,7 @@ export function kCard(t, i = 0) {
     ${t.stage === 'agendamento' ? `<span class="meta" style="margin-top:6px">${t.scheduled_at ? (pubTag(t) || `<span class="tag solid">${I.check} Agendado</span>`) : '<span class="tag late">Aguardando confirmação</span>'}</span>` : ''}
     ${t.stage === 'concluido' && t.publish_status === 'publicado' ? `<span class="meta" style="margin-top:6px">${pubTag(t)}</span>` : ''}
     ${t.stage === 'em_alteracao' && t.review_note ? `<p class="note">${esc(t.review_note)}</p>` : ''}
-    <span class="foot">${face(p, 22)}<span class="kc-who">${esc(firstName(p.name))}</span>${t.due_date ? `<span class="kc-due ${late ? 'late' : ''}" title="Prazo">${I.calendar}${fmtShort(t.due_date)}</span>` : ''}<span class="tag kc-ago" title="Nesta etapa há">${I.clock}${ago(t.stage_at)}</span></span>
+    <span class="foot">${ownerFace(t, 22)}<span class="kc-who">${esc(firstName(p.name))}</span>${t.due_date ? `<span class="kc-due ${late ? 'late' : ''}" title="Prazo">${I.calendar}${fmtShort(t.due_date)}</span>` : ''}<span class="tag kc-ago" title="Nesta etapa há">${I.clock}${ago(t.stage_at)}</span></span>
   </button>`;
 }
 
@@ -230,7 +231,9 @@ export function taskSheet(t, onDone) {
       </div>
       ${t.description ? `<p class="ts-desc">${rich(t.description)}</p>` : ''}
       ${t.review_note && ['em_alteracao'].includes(t.stage) ? `<p class="just alt" style="border-left:2px solid var(--white);padding-left:10px;margin-bottom:16px;line-height:1.5"><b>Ajuste pedido:</b> ${esc(t.review_note)}</p>` : ''}
-      <div class="person card" style="margin-bottom:16px">${face(p, 36)}<span class="info"><b>${esc(p.name)}${mine ? ' (você)' : ''}</b><small>Responsável · ${ROLES[p.role]}</small></span></div>
+      ${(() => { const o = ownerOf(t); const prod = o.team || o.id !== t.assigned_to;
+        return `<div class="person card" style="margin-bottom:${prod ? 8 : 16}px">${ownerFace(t, 36)}<span class="info"><b>${esc(o.name)}${o.id && o.id === state.me.id ? ' (você)' : ''}</b><small>Responsável agora · ${o.team ? 'Social media, gestão e admin' : ROLES[o.role] || ''}</small></span></div>
+        ${prod ? `<div class="person card" style="margin-bottom:16px;opacity:.85">${face(p, 28)}<span class="info"><b>${esc(p.name)}${mine ? ' (você)' : ''}</b><small>Produzido por · ${ROLES[p.role] || ''}</small></span></div>` : ''}`; })()}
       ${doneBlock}${schedBlock || pubInfo}
       ${rev && (t.post_format || t.post_at) ? '<div id="ts-auto" style="margin-bottom:14px"></div>' : ''}
       ${(mine || rev) && ['a_fazer', 'em_producao'].includes(t.stage) ? `<div class="actions" style="margin:0 0 14px"><button class="btn ${t.stage === 'a_fazer' ? 'btn-red' : 'btn-ghost'}" id="prod">${t.stage === 'a_fazer' ? `${I.arrow} Iniciar produção` : 'Voltar para A fazer'}</button></div>` : ''}

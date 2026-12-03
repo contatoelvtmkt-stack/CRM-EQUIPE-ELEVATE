@@ -7,7 +7,7 @@ import { AVATARS, avatarSVG, avatarName, runnerSVG, TURTLE_SVG } from './avatars
 import {
   I, ROLES, STAGES, STAGE, WD, SWATCH, state, isManager, isReviewer, person, clientName, $, esc, firstName, initials,
   dObj, fmtShort, fmtDay, weekStart, sortTasks, summary, saudacao, face, toast, openSheet, countUp, busy, emptyBox, hhmm, ago, isLate
-, theme, feature, rich, fmtBar, PRIOS, clientColor, clientAvatar } from './ui.js';
+, theme, feature, rich, fmtBar, PRIOS, clientColor, clientAvatar, ownerOf, ownerFace } from './ui.js';
 import { taskCard, kCard, taskSheet, newTaskSheet } from './tasks.js';
 import { donut, weekBars } from './charts.js';
 import { datasEntre } from './datas.js';
@@ -313,7 +313,7 @@ export async function viewFluxo() {
   const draw = () => {
     const q = norm(state.fluxoQuery);
     const f = items.filter((t) => (!state.fluxoClient || t.client_id === state.fluxoClient) &&
-      (!q || norm(`${t.title} ${clientName(t.client_id)} ${person(t.assigned_to).name} ${t.description}`).includes(q)));
+      (!q || norm(`${t.title} ${clientName(t.client_id)} ${person(t.assigned_to).name} ${ownerOf(t).name} ${t.description}`).includes(q)));
     const ord = (a, b) => {
       const pa = a.board_pos ?? null, pb = b.board_pos ?? null;
       if (pa === null && pb === null) return a.stage_at < b.stage_at ? 1 : -1;
@@ -331,11 +331,11 @@ export async function viewFluxo() {
         <button class="kl-h" data-tog="${k}" aria-expanded="${!closed.has(k)}"><span class="kl-arr">${I.chev}</span><span class="kst">${l}</span><b>${by[k].length}</b></button>
         <div class="kl-rows">${by[k].map((t) => {
           const c = state.clients.find((x) => x.id === t.client_id);
-          const p = person(t.assigned_to);
+          const p = ownerOf(t);
           const late = t.due_date && t.due_date < today && k !== 'concluido';
           return `<button class="kl-r" data-id="${t.id}"><span class="kl-dot"></span>
             <span class="kl-t"><span class="kl-title">${esc(t.title)}</span>${t.description ? `<span class="kl-ic" title="Tem detalhes">${I.lines}</span>` : ''}${c ? `<span class="kl-cl" style="--cc:${clientColor(c)}">${clientAvatar(c, 16)}${esc(c.name)}</span>` : ''}</span>
-            <span class="kl-who" title="${esc(p.name)}">${face(p, 22)}<span>${esc(firstName(p.name))}</span></span>
+            <span class="kl-who" title="${esc(p.name)}">${ownerFace(t, 22)}<span>${esc(firstName(p.name))}</span></span>
             <span class="kl-pr p-${t.priority}" title="Prioridade">${I.flag}<span>${PRIOS[t.priority]}</span></span>
             <span class="kl-due ${late ? 'late' : ''}">${t.due_date ? fmtShort(t.due_date) : '—'}</span></button>`;
         }).join('') || `<p class="muted kl-empty">${q || state.fluxoClient ? 'Nada encontrado.' : 'Nada nesta etapa.'}</p>`}

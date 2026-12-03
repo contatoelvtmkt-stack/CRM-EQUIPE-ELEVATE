@@ -315,7 +315,11 @@ Deno.serve(async (req) => {
     }
 
     const who = await caller(req);
-    if (!who || !['admin', 'gestora', 'social_media'].includes(who.role)) return json({ error: 'Sem permissão.' }, 403);
+    if (!who) return json({ error: 'Entre no CRM para continuar.' }, 401);
+    // quem pode gerar relatório: Configurações → Permissões → Relatórios (o admin sempre pode)
+    const [st] = await db('app_settings?id=eq.1&select=data').catch(() => [{}]);
+    const allowed = Array.isArray(st?.data?.perms?.reports) ? st.data.perms.reports : ['admin', 'gestora', 'social_media', 'trafego'];
+    if (who.role !== 'admin' && !allowed.includes(who.role)) return json({ error: 'Sua função não tem a permissão Relatórios. O administrador libera em Configurações → Permissões.' }, 403);
     const { client_id, since, until } = body;
     if (!client_id || !/^\d{4}-\d{2}-\d{2}$/.test(since ?? '') || !/^\d{4}-\d{2}-\d{2}$/.test(until ?? '')) return json({ error: 'Informe o cliente e as datas.' }, 400);
     if (since > until) return json({ error: 'A data inicial é depois da final.' }, 400);

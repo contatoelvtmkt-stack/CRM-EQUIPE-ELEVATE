@@ -109,11 +109,12 @@ export const state = {
   render: () => {}
 };
 // permissões configuráveis pelo admin (Configurações); o admin sempre tem todas
-export const PERM_DEFAULTS = { manager: ['admin', 'gestora'], reviewer: ['admin', 'gestora', 'social_media'], ads: ['admin', 'trafego'] };
+export const PERM_DEFAULTS = { manager: ['admin', 'gestora'], reviewer: ['admin', 'gestora', 'social_media'], ads: ['admin', 'trafego'], reports: ['admin', 'gestora', 'social_media', 'trafego'] };
 export const permRoles = (key) => (Array.isArray(state.settings?.perms?.[key]) ? state.settings.perms[key] : PERM_DEFAULTS[key]);
 export const hasPerm = (key, u = state.me) => !!u && (u.role === 'admin' || permRoles(key).includes(u.role));
 export const isManager = (u = state.me) => hasPerm('manager', u);
 export const isReviewer = (u = state.me) => hasPerm('reviewer', u);
+export const canReports = (u = state.me) => hasPerm('reports', u);
 // recursos que o admin liga e desliga
 export const FEATURE_DEFAULTS = { lembrete_jeremias: true, lembrete_min: 120, alerta_saldo: true, ranking: true, publicacao_auto: true, chat_midia: true, ia_jeremias: true };
 export const feature = (k) => (state.settings?.features?.[k] ?? FEATURE_DEFAULTS[k]);

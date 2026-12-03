@@ -1,7 +1,7 @@
 import { api, todayBR } from './api.js';
 import { JEREMIAS_SVG, TURTLE_SVG } from './avatars.js';
 import { registerSW, pushState, enablePush, chime } from './push.js';
-import { applyCustomRoles } from './ui.js';
+import { applyCustomRoles, canReports } from './ui.js';
 import { I, state, isManager, isReviewer, $, esc, face, toast, busy, hideTip, ROLES, sheetOpen, theme, feature, menuHidden, ico } from './ui.js';
 import { viewConfig } from './settings.js';
 import { mountJeremias, viewIA } from './jeremias.js';
@@ -249,7 +249,7 @@ function menuGroups() {
   const me = state.me, rev = isReviewer(), mgr = isManager(), adm = me.role === 'admin';
   const g = [
     ['', [['visao', 'Visão Geral', I.home], ['agenda', 'Agenda', I.calendar], feature('ia_jeremias') && ['ia', 'Jeremias IA', I.spark]]],
-    ['Produção', [rev && ['fluxo', 'Kanban', I.flow], rev && ['posts', 'Agendar posts', I.calendar], rev && ['relatorios', 'Relatórios', I.report], rev && ['satisfacao', 'Satisfação', I.star]]],
+    ['Produção', [rev && ['fluxo', 'Kanban', I.flow], rev && ['posts', 'Agendar posts', I.calendar], canReports() && ['relatorios', 'Relatórios', I.report], rev && ['satisfacao', 'Satisfação', I.star]]],
     ['Atendimento', [['clientes', 'Clientes', I.building], ['onboarding', 'Onboarding', I.spark]]],
     ['Social', [rev && ['redes', 'Redes conectadas', I.link], rev && ['automacoes', 'Automações', I.bolt]]],
     ['Equipe', [feature('ranking') && ['ranking', 'Ranking', I.trophy], ['chat', 'Chat da equipe', I.chat], mgr && ['energia', 'Energia do time', I.bolt]]],
@@ -382,7 +382,7 @@ async function render() {
   };
   if (state.tab !== 'relatorios') state.relClient = null;
   if ((state.tab === 'saldos' && !isAdsTeam()) || (state.tab === 'financeiro' && state.me.role !== 'admin')) state.tab = 'visao';
-  if ((['fluxo', 'relatorios', 'satisfacao'].includes(state.tab) && !isReviewer()) || (['energia', 'equipe'].includes(state.tab) && !isManager())) state.tab = 'visao';
+  if ((['fluxo', 'satisfacao'].includes(state.tab) && !isReviewer()) || (state.tab === 'relatorios' && !canReports()) || (['energia', 'equipe'].includes(state.tab) && !isManager())) state.tab = 'visao';
   if (state.tab === 'hoje' || state.tab === 'painel') state.tab = 'visao';
   if (!views[state.tab] || (state.tab !== 'mais' && state.tab !== 'perfil' && !menuItems().some(([k]) => k === state.tab))) state.tab = 'visao';
   saveTab();

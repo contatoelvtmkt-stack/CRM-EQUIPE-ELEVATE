@@ -223,6 +223,12 @@ language sql stable security definer set search_path = public as $$
   select coalesce(public.my_role() = 'admin' or public.my_role() = any(public.perm_roles('reviewer', array['admin','gestora','social_media'])), false)
 $$;
 
+-- quem gera e vê os relatórios (o admin libera por função em Configurações → Permissões)
+create or replace function public.can_reports() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.my_role() = 'admin' or public.my_role() = any(public.perm_roles('reports', array['admin','gestora','social_media','trafego'])), false)
+$$;
+
 create or replace function public.is_member() returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce(public.my_role() <> 'pendente', false)
@@ -1147,7 +1153,7 @@ create or replace function public.new_report_link(p_report uuid) returns text
 language plpgsql security definer set search_path = public as $$
 declare tok text;
 begin
-  if not public.is_reviewer() then raise exception 'Sem permissão'; end if;
+  if not public.is_reviewer() and not public.can_reports() then raise exception 'Sem permissão'; end if;
   update public.report_links set expires_at = least(expires_at, now()) where report_id = p_report and expires_at > now();
   insert into public.report_links (report_id, created_by) values (p_report, auth.uid()) returning token into tok;
   return tok;
@@ -1261,15 +1267,15 @@ create policy "apagar comentario" on public.task_comments for delete to authenti
 alter table public.report_links    enable row level security;
 alter table public.report_feedback enable row level security;
 drop policy if exists "ver links de relatorio" on public.report_links;
-create policy "ver links de relatorio" on public.report_links for select to authenticated using (public.is_reviewer());
+create policy "ver links de relatorio" on public.report_links for select to authenticated using (public.is_reviewer() or public.can_reports());
 drop policy if exists "ver avaliacoes" on public.report_feedback;
-create policy "ver avaliacoes" on public.report_feedback for select to authenticated using (public.is_reviewer());
+create policy "ver avaliacoes" on public.report_feedback for select to authenticated using (public.is_reviewer() or public.can_reports());
 drop policy if exists "apagar avaliacoes" on public.report_feedback;
 create policy "apagar avaliacoes" on public.report_feedback for delete to authenticated using (public.is_manager());
 
 alter table public.reports enable row level security;
 drop policy if exists "ver relatorios" on public.reports;
-create policy "ver relatorios" on public.reports for select to authenticated using (public.is_reviewer());
+create policy "ver relatorios" on public.reports for select to authenticated using (public.is_reviewer() or public.can_reports());
 drop policy if exists "apagar relatorios" on public.reports;
 create policy "apagar relatorios" on public.reports for delete to authenticated using (public.is_manager());
 

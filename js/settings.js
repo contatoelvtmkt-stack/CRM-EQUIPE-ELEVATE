@@ -11,12 +11,13 @@ const view = () => document.getElementById('view');
 // o que cada permissão libera (o admin sempre tem todas)
 const PERMS = [
   ['manager', 'Gestão da equipe', 'Equipe e clientes, Energia do time, criar tarefas para outras pessoas e revisar o que cada um marcou.'],
-  ['reviewer', 'Produção e aprovação', 'Kanban, Relatórios, Satisfação, aprovar peças, enviar ao cliente e agendar posts.'],
+  ['reviewer', 'Produção e aprovação', 'Kanban, Satisfação, aprovar peças, enviar ao cliente e agendar posts.'],
+  ['reports', 'Relatórios', 'Gerar, ver, baixar e enviar ao cliente os relatórios de Instagram, Facebook e anúncios.'],
   ['ads', 'Anúncios', 'Saldos das contas de anúncios e alertas de saldo baixo.']
 ];
 // menus que podem ser escondidos por função (e a permissão que cada um exige)
 const MENUS = [
-  ['fluxo', 'Kanban', 'reviewer'], ['posts', 'Agendar posts', 'reviewer'], ['relatorios', 'Relatórios', 'reviewer'], ['satisfacao', 'Satisfação', 'reviewer'],
+  ['fluxo', 'Kanban', 'reviewer'], ['posts', 'Agendar posts', 'reviewer'], ['relatorios', 'Relatórios', 'reports'], ['satisfacao', 'Satisfação', 'reviewer'],
   ['agenda', 'Agenda', null], ['clientes', 'Clientes', null], ['redes', 'Redes conectadas', 'reviewer'], ['automacoes', 'Automações', 'reviewer'], ['onboarding', 'Onboarding', null],
   ['ranking', 'Ranking', null], ['chat', 'Chat da equipe', null], ['energia', 'Energia do time', 'manager'],
   ['saldos', 'Saldos de anúncios', 'ads'], ['equipe', 'Equipe e clientes', 'manager']

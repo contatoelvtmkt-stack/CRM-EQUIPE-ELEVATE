@@ -124,7 +124,7 @@ async function taskNotices() {
   });
   let sent = 0;
   for (const n of claimed) {
-    sent += await pushPeople([n.user_id], { kind: 'tarefa', title: n.title, body: n.body, task: n.task_id, tag: `tarefa-${n.root_id}` });
+    sent += await pushPeople([n.user_id], { kind: 'tarefa', title: n.title, body: n.body, task: n.task_id, stage: n.stage, tag: n.root_id ? `tarefa-${n.root_id}` : `aviso-${n.id}` });
   }
   return { sent, avisos: claimed.length };
 }

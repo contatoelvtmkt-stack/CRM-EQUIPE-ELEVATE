@@ -65,7 +65,7 @@ function taskPopup(n) {
   if (!box) { box = document.createElement('div'); box.className = 'tn-stack'; document.body.appendChild(box); }
   const el = document.createElement('div');
   el.className = 'tn-pop card rise';
-  el.innerHTML = `<b></b><p></p><div class="two"><button class="btn btn-red btn-sm" data-n="open">Abrir tarefa ${I.arrow}</button><button class="btn btn-ghost btn-sm" data-n="x">Fechar</button></div>`;
+  el.innerHTML = `<b></b><p></p><div class="two">${n.task_id ? `<button class="btn btn-red btn-sm" data-n="open">Abrir tarefa ${I.arrow}</button>` : n.stage === 'estrela' ? `<button class="btn btn-red btn-sm" data-n="rank">Ver ranking ${I.arrow}</button>` : ''}<button class="btn btn-ghost btn-sm" data-n="x">Fechar</button></div>`;
   el.querySelector('b').textContent = n.title || 'Tarefa mudou de etapa';
   el.querySelector('p').textContent = n.body || '';
   box.prepend(el);
@@ -76,6 +76,8 @@ function taskPopup(n) {
     const b = ev.target.closest('[data-n]'); if (!b) return;
     el.remove();
     if (b.dataset.n === 'open' && n.task_id) openTask(n.task_id);
+    if (b.dataset.n === 'rank') { state.tab = 'ranking'; render(); }
+    if (n.stage === 'estrela') api.me().then((m) => { state.me = m; }).catch(() => {});
   };
   setTimeout(() => el.remove(), 60e3);
 }

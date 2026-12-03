@@ -140,7 +140,7 @@ export async function viewVisao() {
             ${heroBar(c)}
             ${seta}
           </section>
-          <div class="section-title"><h2>Minhas demandas</h2><span>${c.pendente + c.em_alteracao ? `${c.pendente + c.em_alteracao} para marcar` : c.total ? 'Tudo marcado' : ''}</span></div>
+          <div class="section-title"><h2>Minhas demandas</h2><span>${c.total - c.finalizada ? `${c.total - c.finalizada} em aberto` : c.total ? 'Tudo entregue' : ''}</span></div>
           <div class="list" id="list">${list.length ? list.map((t, i) => taskCard(t, { i })).join('') : emptyBox(d === today ? 'Nenhuma demanda para hoje.<br>Toque no <b class="red">+</b> para criar.' : 'Nenhuma demanda neste dia.')}</div>
         </div>
         <div class="col-b">
@@ -196,7 +196,7 @@ export async function viewHoje() {
           <section class="card chart-card rise" style="--i:3;margin-top:12px"><h3>Sua semana <small>finalizadas por dia</small></h3>${bars.html}</section>
         </div>
         <div class="col-b">
-          <div class="section-title"><h2>Demandas</h2><span>${c.pendente + c.em_alteracao ? `${c.pendente + c.em_alteracao} para marcar` : c.total ? 'Tudo marcado' : ''}</span></div>
+          <div class="section-title"><h2>Demandas</h2><span>${c.total - c.finalizada ? `${c.total - c.finalizada} em aberto` : c.total ? 'Tudo entregue' : ''}</span></div>
           <div class="list" id="list">${list.length ? list.map((t, i) => taskCard(t, { i })).join('') : emptyBox(state.date === todayBR() ? 'Nenhuma demanda para hoje.<br>Toque no <b class="red">+</b> para criar.' : 'Nenhuma demanda neste dia.')}</div>
         </div>
       </div>
@@ -542,15 +542,15 @@ export async function viewRanking() {
   state.people = await api.profiles();
   const per = state.rkPeriod || 'sempre';
   const range = rankRange(per);
-  let counts = null;
-  if (range) {
-    const rows = await api.starDays(range[0], range[1]).catch((e) => { toast(e.message); return []; });
-    counts = {}; rows.forEach((r) => { counts[r.user_id] = (counts[r.user_id] || 0) + 1; });
-  }
-  const starsOf = (p) => (counts ? counts[p.id] || 0 : p.stars);
-  const ppl = [...state.people].map((p) => ({ ...p, stars: starsOf(p) })).sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name));
+  const admin = state.me.role === 'admin';
+  const awards = await api.starAwards(range?.[0], range?.[1]).catch((e) => { toast(e.message); return []; });
+  const counts = {}; awards.forEach((r) => { counts[r.user_id] = (counts[r.user_id] || 0) + r.stars; });
+  const starsOf = (p) => (range ? Math.max(0, counts[p.id] || 0) : p.stars);
+  const ppl = [...state.people].filter((p) => p.active !== false && !p.removed_at && p.role !== 'pendente')
+    .map((p) => ({ ...p, stars: starsOf(p) })).sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name));
   const max = Math.max(1, ...ppl.map((p) => p.stars));
-  view().innerHTML = `${topBar('Dias perfeitos viram estrelas', 'Ranking')}
+  const when = (iso) => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' }).format(new Date(iso));
+  view().innerHTML = `${topBar('Estrelas por mérito', 'Ranking')}
     <div class="page">
       <div class="rk-filter rise">
         <div class="seg" id="rk-p">${RK_PERIODS.map(([k, l]) => `<button type="button" data-v="${k}" class="${per === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -559,7 +559,7 @@ export async function viewRanking() {
       </div>
       <section class="hero rise" style="--i:1;margin-top:10px">
         <div class="label"><b>Como ganhar</b></div>
-        <p style="margin-top:8px;line-height:1.5">Entregue <b>todas</b> as demandas do dia, dentro do prazo, e ganhe <b style="color:var(--red)">1 estrela</b>. Quem tem mais estrelas corre na frente.</p>
+        <p style="margin-top:8px;line-height:1.5">As estrelas são dadas pelo <b>administrador</b>, por <b style="color:var(--red)">merecimento</b>: entregas caprichadas, prazos cumpridos, ajuda ao time e elogios de clientes. Quem tem mais estrelas corre na frente.</p>
         ${seta}
       </section>
       <section class="card race rise" style="--i:2" aria-label="Corrida do ranking">
@@ -574,18 +574,59 @@ export async function viewRanking() {
           </div>`;
         }).join('')}
       </section>
-      <div class="section-title"><h2>Classificação</h2></div>
+      <div class="section-title"><h2>Classificação</h2>${admin ? '<span>Toque em ⭐ para dar estrelas</span>' : ''}</div>
       <div class="list">${ppl.map((p, i) => `
         <div class="person card rise" style="--i:${i}">
           <span class="rank ${i < 3 ? 'podium' : ''}">${i + 1}</span>
           ${face(p, 44)}
           <span class="info"><b><span>${esc(p.name)}${p.id === state.me.id ? ' <small class="muted">(você)</small>' : ''}</span><span class="stars">${I.star}${p.stars}</span></b><small>${ROLES[p.role]} · ${avatarName(p.avatar)}</small></span>
+          ${admin ? `<button class="btn btn-red btn-sm rk-give" data-give="${p.id}" aria-label="Dar estrelas para ${esc(p.name)}">${I.star}<span>Dar estrelas</span></button>` : ''}
         </div>`).join('')}</div>
+      <div class="section-title"><h2>Últimas estrelas</h2></div>
+      <div class="list rk-hist">${awards.slice(0, 20).map((a) => { const p = person(a.user_id); return `
+        <div class="person card"><span class="rk-amt ${a.stars < 0 ? 'neg' : ''}">${a.stars > 0 ? '+' : ''}${a.stars}${I.star}</span>${face(p, 32)}
+          <span class="info"><b><span>${esc(p.name)}</span><small class="muted">${when(a.created_at)}</small></b><small>${esc(a.reason || 'Por mérito')}${a.given_by && a.given_by !== a.user_id ? ` · por ${esc(firstName(person(a.given_by).name))}` : ''}</small></span></div>`; }).join('') || '<p class="muted" style="font-size:13px">Nenhuma estrela neste período.</p>'}</div>
     </div>`;
   bindCommon();
   $('#rk-p').onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; state.rkPeriod = b.dataset.v; viewRanking(); };
   const de = $('#rk-de'), ate = $('#rk-ate');
   if (de) de.onchange = ate.onchange = () => { if (de.value && ate.value && de.value <= ate.value) { state.rkFrom = de.value; state.rkTo = ate.value; viewRanking(); } else toast('Confira as datas: o início precisa ser antes do fim.'); };
+  view().querySelectorAll('[data-give]').forEach((b) => { b.onclick = () => giveStarsSheet(person(b.dataset.give)); });
+}
+
+// administrador dá (ou tira) estrelas, com motivo
+function giveStarsSheet(p) {
+  let n = 1, sign = 1;
+  openSheet(`
+    <div class="sheet-head"><div><small class="muted">Estrelas por mérito</small><h2>${esc(p.name)}</h2></div><button class="icon-btn" data-close aria-label="Fechar">${I.x}</button></div>
+    <div class="seg" id="gs-sign" style="margin-bottom:14px"><button type="button" data-s="1" class="on">Dar estrelas</button><button type="button" data-s="-1">Tirar estrelas</button></div>
+    <div class="field"><label>Quantas?</label>
+      <div class="gs-n"><button type="button" class="icon-btn" data-d="-1" aria-label="Menos">−</button><b id="gs-v">1</b><button type="button" class="icon-btn" data-d="1" aria-label="Mais">+</button>
+      <span class="gs-q">${[1, 2, 3, 5, 10].map((k) => `<button type="button" class="tag" data-q="${k}">${k}</button>`).join('')}</span></div></div>
+    <div class="field"><label for="gs-r">Motivo <small class="muted">(a pessoa vê)</small></label><textarea class="input" id="gs-r" maxlength="300" placeholder="Ex.: entregou o Reels antes do prazo e o cliente elogiou"></textarea></div>
+    <div class="err" id="gs-err"></div>
+    <div class="actions"><button class="btn btn-red" id="gs-ok">${I.star} <span id="gs-l">Dar 1 estrela</span></button></div>`,
+  (root, close) => {
+    const upd = () => {
+      $('#gs-v', root).textContent = n;
+      $('#gs-l', root).textContent = `${sign > 0 ? 'Dar' : 'Tirar'} ${n} estrela${n > 1 ? 's' : ''}`;
+    };
+    $('#gs-sign', root).onclick = (e) => { const b = e.target.closest('[data-s]'); if (!b) return; sign = Number(b.dataset.s); root.querySelectorAll('#gs-sign button').forEach((x) => x.classList.toggle('on', x === b)); upd(); };
+    root.querySelector('.gs-n').onclick = (e) => {
+      const d = e.target.closest('[data-d]'), q = e.target.closest('[data-q]');
+      if (d) n = Math.min(100, Math.max(1, n + Number(d.dataset.d)));
+      if (q) n = Number(q.dataset.q);
+      upd();
+    };
+    $('#gs-ok', root).onclick = (e) => busy(e.currentTarget, async () => {
+      try {
+        await api.giveStars(p.id, sign * n, $('#gs-r', root).value.trim());
+        close(); toast(sign > 0 ? `${firstName(p.name)} ganhou ${n} estrela${n > 1 ? 's' : ''}! ⭐` : 'Estrelas ajustadas.');
+        if (p.id === state.me.id) state.me = await api.me();
+        viewRanking();
+      } catch (er) { $('#gs-err', root).textContent = er.message; }
+    });
+  });
 }
 
 // =====================================================================

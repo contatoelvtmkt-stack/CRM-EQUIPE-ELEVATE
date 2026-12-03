@@ -15,7 +15,7 @@ self.addEventListener('push', (e) => {
       await self.registration.showNotification(d.title || 'Tarefa', {
         body: d.body || '', icon: 'assets/img/icon-512.png', badge: 'assets/img/favicon-32.png',
         tag: d.tag || 'tarefa', renotify: true, vibrate: [90, 50, 90], data: d,
-        actions: [{ action: 'abrir', title: '📂 Abrir tarefa' }]
+        actions: d.task ? [{ action: 'abrir', title: '📂 Abrir tarefa' }] : []
       });
       return;
     }
@@ -49,8 +49,12 @@ self.addEventListener('notificationclick', (e) => {
     if (d.kind === 'tarefa') {
       const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const w = wins.find((x) => x.url.startsWith(self.registration.scope));
+      if (!d.task) {
+        if (w) { await w.focus(); w.postMessage({ type: 'goto', tab: 'ranking' }); return; }
+        return self.clients.openWindow(new URL('./?tab=ranking', self.registration.scope).href);
+      }
       if (w) { await w.focus(); w.postMessage({ type: 'tarefa', task: d.task }); return; }
-      return self.clients.openWindow(new URL(`./?task=${encodeURIComponent(d.task || '')}`, self.registration.scope).href);
+      return self.clients.openWindow(new URL(`./?task=${encodeURIComponent(d.task)}`, self.registration.scope).href);
     }
     if (d.kind === 'reuniao') {
       if (d.url && e.action !== 'agenda') return self.clients.openWindow(d.url);

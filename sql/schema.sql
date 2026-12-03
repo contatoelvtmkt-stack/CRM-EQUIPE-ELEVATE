@@ -287,24 +287,35 @@ begin
     new.ig_permalink := old.ig_permalink; new.published_at := old.published_at;
   end if;
 
-  -- marcou como finalizada: a peça vai para a revisão interna
-  if new.status = 'finalizada' and (tg_op = 'INSERT' or old.status <> 'finalizada') then
-    new.completed_at := now();
-    if new.stage in ('a_fazer','em_producao','em_alteracao') then new.stage := 'revisao_interna'; new.stage_at := now(); end if;
-  elsif new.status <> 'finalizada' then
-    new.completed_at := null;
-    -- desmarcou antes de alguém revisar: volta para a etapa de produção
-    if tg_op = 'UPDATE' and old.status = 'finalizada' and new.stage = 'revisao_interna' then
-      new.stage := case when new.review_note <> '' then 'em_alteracao' else 'em_producao' end;
-      new.stage_at := now();
-    end if;
-  end if;
   return new;
 end $$;
 
 drop trigger if exists task_rules on public.tasks;
 create trigger task_rules before insert or update on public.tasks
   for each row execute function public.task_rules();
+
+-- O status do dia acompanha a etapa do Kanban (não é mais marcado à mão):
+--   Revisão interna em diante = Finalizada · Em produção e Em alteração = Incompleta · A fazer = Não realizada
+create or replace function public.task_status_sync() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.status := case
+    when new.stage in ('revisao_interna','revisao_cliente','agendamento','concluido') then 'finalizada'
+    when new.stage in ('em_producao','em_alteracao') then 'incompleta'
+    else 'nao_realizada' end;
+  if new.status = 'finalizada' then
+    if tg_op = 'INSERT' or old.status is distinct from 'finalizada' or new.completed_at is null then
+      new.completed_at := coalesce(case when tg_op = 'UPDATE' and old.status = 'finalizada' then old.completed_at end, now());
+    end if;
+  else
+    new.completed_at := null;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists task_status_sync on public.tasks;
+create trigger task_status_sync before insert or update on public.tasks
+  for each row execute function public.task_status_sync();
 
 -- tarefas que já estavam finalizadas antes do fluxo existir entram na revisão interna
 update public.tasks set stage = 'revisao_interna' where stage = 'a_fazer' and status = 'finalizada';
@@ -358,7 +369,6 @@ begin
         values (t.title, t.description, t.priority, d, greatest(t.due_date, d), t.assigned_to, coalesce(auth.uid(), t.created_by),
                 'pendente', '', t.client_id, p_stage, t.root_id, t.review_note, now(),
                 t.post_at, t.caption, t.post_format);
-        update public.tasks set stage = p_stage, stage_at = now() where id = t.id;
       end if;
       return;
     end if;
@@ -382,7 +392,7 @@ begin
   if t.stage not in ('a_fazer','em_producao') then raise exception 'Essa peça já saiu da produção'; end if;
   perform set_config('app.bypass', 'on', true);
   update public.tasks set stage = case when p_start then 'em_producao' else 'a_fazer' end, stage_at = now()
-   where root_id = t.root_id and stage in ('a_fazer','em_producao');
+   where id = t.id;
 end $$;
 grant execute on function public.start_task(uuid, boolean) to authenticated;
 
@@ -453,21 +463,7 @@ begin
          justification = case when justification = '' then 'Não foi marcada no dia.' else justification end
    where task_date < t and status = 'pendente';
 
-  -- 2) estrelas: dia perfeito = todas as tarefas do dia finalizadas até o prazo
-  insert into public.star_days (user_id, day, earned)
-  select assigned_to, task_date,
-         bool_and(status = 'finalizada'
-                  and (completed_at at time zone 'America/Sao_Paulo')::date <= due_date)
-    from public.tasks
-   where task_date < t
-   group by assigned_to, task_date
-  on conflict (user_id, day) do nothing;
-
-  update public.profiles p
-     set stars = s.total
-    from (select user_id, count(*) filter (where earned) as total
-            from public.star_days group by user_id) s
-   where s.user_id = p.id and p.stars <> s.total;
+  -- 2) estrelas agora são dadas à mão pelo administrador (por mérito)
 
   -- 3) incompleta / não realizada / em alteração passam para hoje com o mesmo status
   insert into public.tasks (title, description, priority, task_date, due_date, assigned_to, created_by,
@@ -840,9 +836,10 @@ begin
     insert into public.task_comments (root_id, user_id, author_name, body, kind)
     values (t.root_id, p_by, coalesce((select name from public.profiles where id = p_by), ''), p_note, 'alteracao');
   end if;
-  if t.task_date = d and t.status <> 'finalizada' then
-    update public.tasks set status = 'em_alteracao', stage = 'em_alteracao', review_note = coalesce(p_note,''),
-           stage_at = now(), completed_at = null where id = t.id;
+  -- mesma data: a própria tarefa volta para alteração; de outro dia: nasce a cópia de hoje (o histórico do dia antigo fica como está)
+  if t.task_date = d then
+    update public.tasks set stage = 'em_alteracao', review_note = coalesce(p_note,''),
+           stage_at = now() where id = t.id;
   else
     insert into public.tasks (title, description, priority, task_date, due_date, assigned_to, created_by,
                               status, justification, client_id, stage, root_id, review_note, stage_at,
@@ -850,7 +847,6 @@ begin
     values (t.title, t.description, t.priority, d, greatest(t.due_date, d), t.assigned_to, coalesce(p_by, t.created_by),
             'em_alteracao', '', t.client_id, 'em_alteracao', t.root_id, coalesce(p_note,''), now(),
             t.post_at, t.caption, t.post_format);
-    update public.tasks set stage = 'em_alteracao', stage_at = now() where id = t.id;
   end if;
 end $$;
 
@@ -1762,3 +1758,80 @@ begin
     alter publication supabase_realtime add table public.task_notifications;
   end if;
 end $$;
+
+
+-- =====================================================================
+-- Estrelas por mérito: o administrador dá (ou tira) estrelas com um motivo
+-- =====================================================================
+create table if not exists public.star_awards (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references public.profiles(id) on delete cascade,
+  stars      int not null check (stars between -100 and 100 and stars <> 0),
+  reason     text not null default '',
+  given_by   uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists star_awards_user on public.star_awards (user_id, created_at desc);
+alter table public.star_awards enable row level security;
+drop policy if exists sa_select on public.star_awards;
+create policy sa_select on public.star_awards for select to authenticated using (public.is_member());
+grant select on public.star_awards to authenticated;
+
+-- as estrelas que já existiam (dias perfeitos) entram no histórico uma vez só, na data em que foram ganhas
+do $$
+begin
+  if not exists (select 1 from public.star_awards) then
+    insert into public.star_awards (user_id, stars, reason, created_at)
+    select d.user_id, 1, 'Dia perfeito', (d.day::timestamp + interval '18 hours') at time zone 'America/Sao_Paulo'
+      from public.star_days d join public.profiles p on p.id = d.user_id
+     where d.earned;
+  end if;
+end $$;
+
+create or replace function public.give_stars(p_user uuid, p_stars int, p_reason text default '')
+returns void language plpgsql security definer set search_path = public as $$
+declare nm text; total int;
+begin
+  if not public.is_admin() then raise exception 'Só o administrador dá estrelas'; end if;
+  if coalesce(p_stars, 0) = 0 or abs(p_stars) > 100 then raise exception 'Escolha de 1 a 100 estrelas'; end if;
+  if not exists (select 1 from public.profiles where id = p_user and removed_at is null) then raise exception 'Pessoa não encontrada'; end if;
+  insert into public.star_awards (user_id, stars, reason, given_by) values (p_user, p_stars, left(coalesce(p_reason, ''), 300), auth.uid());
+  select coalesce(sum(stars), 0) into total from public.star_awards where user_id = p_user;
+  perform set_config('app.bypass', 'on', true);
+  update public.profiles set stars = greatest(total, 0) where id = p_user;
+  nm := coalesce((select split_part(name, ' ', 1) from public.profiles where id = auth.uid()), '');
+  if p_user is distinct from auth.uid() then
+    insert into public.task_notifications (user_id, stage, title, body)
+    values (p_user, 'estrela',
+            case when p_stars > 0 then '⭐ Você ganhou ' || p_stars || ' estrela' || case when p_stars > 1 then 's' else '' end || '!'
+                 else 'Ajuste nas suas estrelas (' || p_stars || ')' end,
+            case when coalesce(p_reason, '') <> '' then p_reason else 'Por mérito' end || case when nm <> '' then ' — ' || nm else '' end);
+    begin
+      perform net.http_post(url := 'https://yzpxyiisadexrwplcljp.supabase.co/functions/v1/jeremias-push',
+        headers := '{"Content-Type": "application/json"}'::jsonb, body := '{"tasks": true}'::jsonb);
+    exception when others then null;
+    end;
+  end if;
+end $$;
+grant execute on function public.give_stars(uuid, int, text) to authenticated;
+
+-- total de cada pessoa = soma do histórico
+update public.profiles p set stars = greatest(coalesce((select sum(stars) from public.star_awards a where a.user_id = p.id), 0), 0)
+ where p.stars is distinct from greatest(coalesce((select sum(stars) from public.star_awards a where a.user_id = p.id), 0), 0);
+
+-- quem produz manda a peça para a revisão interna (o status vira Finalizada sozinho)
+create or replace function public.send_to_review(p_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare t public.tasks;
+begin
+  select * into t from public.tasks where id = p_id;
+  if not found then raise exception 'Tarefa não encontrada'; end if;
+  if t.assigned_to is distinct from auth.uid() and not public.is_reviewer() and not public.is_manager() then raise exception 'Sem permissão'; end if;
+  if t.stage not in ('a_fazer','em_producao','em_alteracao') then raise exception 'Essa peça já está na revisão'; end if;
+  perform set_config('app.bypass', 'on', true);
+  update public.tasks set stage = 'revisao_interna', stage_at = now() where id = t.id;
+end $$;
+grant execute on function public.send_to_review(uuid) to authenticated;
+
+-- tarefas que ainda estavam "a marcar" passam a seguir a etapa
+update public.tasks set stage = stage where status in ('pendente','em_alteracao');

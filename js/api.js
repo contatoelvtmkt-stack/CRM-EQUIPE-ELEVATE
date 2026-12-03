@@ -251,7 +251,14 @@ function supabaseApi() {
     async addCheck(rootId, text, position) { return ok(await sb.from('task_checklist').insert({ root_id: rootId, text, position }).select().single()); },
     async setCheck(id, done) { return ok(await sb.from('task_checklist').update({ done, done_by: done ? await getUid() : null }).eq('id', id).select().single()); },
     async deleteCheck(id) { ok(await sb.from('task_checklist').delete().eq('id', id)); },
-    async starDays(from, to) { return ok(await sb.from('star_days').select('user_id,day,earned').gte('day', from).lte('day', to).eq('earned', true).limit(10000)); },
+    async starAwards(from, to) {
+      let q = sb.from('star_awards').select('*').order('created_at', { ascending: false }).limit(5000);
+      if (from) q = q.gte('created_at', new Date(`${from}T00:00:00-03:00`).toISOString());
+      if (to) q = q.lt('created_at', new Date(new Date(`${to}T00:00:00-03:00`).getTime() + 864e5).toISOString());
+      return ok(await q);
+    },
+    async giveStars(userId, stars, reason = '') { ok(await sb.rpc('give_stars', { p_user: userId, p_stars: stars, p_reason: reason })); },
+    async sendToReview(id) { ok(await sb.rpc('send_to_review', { p_id: id })); },
     async events(from, to) { return ok(await sb.from('events').select('*').gte('starts_at', from).lt('starts_at', to).order('starts_at')); },
     async saveEvent(e) {
       const row = { ...e }; delete row.id;
@@ -470,6 +477,8 @@ function demoApi() {
     { id: 'u5', name: 'Rafa Mendes', role: 'social_media', avatar: 'sapo', stars: 7, email: 'social@elevate.com', active: true },
     { id: 'u6', name: 'Duda Alves', role: 'trafego', avatar: 'panda', stars: 11, email: 'trafego@elevate.com', active: true }
   ];
+  const awards = [];
+  people.forEach((p, i) => { for (let k = 0; k < p.stars; k++) awards.push({ id: `aw${i}-${k}`, user_id: p.id, stars: 1, reason: ['Entregou antes do prazo', 'Ajudou o time', 'Cliente elogiou', ''][k % 4], given_by: 'u1', created_at: new Date(Date.now() - ((k * 5 + i * 3) % 60) * 864e5).toISOString() }); });
   const clients = [
     { id: 'c1', name: 'Clínica Sorriso', color: '#2b8fd6', active: true, instagram: 'clinicasorriso', ad_account_id: 'act_111', ad_account_name: 'Clínica Sorriso', ad_alert_threshold: 30 }, { id: 'c2', name: 'Studio Nova', color: '#9b5de5', active: true, instagram: 'studionova', ad_account_id: 'act_222', ad_account_name: 'Studio Nova', ad_alert_threshold: 30 },
     { id: 'c3', name: 'Café Grão', color: '#b5762f', active: true, instagram: 'cafegrao', ig_user_id: '17841400000000003', ig_username: 'cafegrao', fb_page_id: '1003', fb_page_name: 'Café Grão', ad_account_id: 'act_333', ad_account_name: 'Café Grão - Anúncios', ad_alert_threshold: 30 }, { id: 'c4', name: 'Academia Força', active: true }
@@ -694,18 +703,19 @@ function demoApi() {
     subscribeTasks(cb) { taskSubs.add(cb); return () => taskSubs.delete(cb); },
     subscribeNotices(uid, cb) { window.__elvtNotice = cb; return () => { window.__elvtNotice = null; }; },
     async taskById(id) { return wait(tasks.find((k) => k.id === id) || null); },
-    async startTask(id, start = true) { const x = tasks.find((k) => k.id === id); Object.assign(x, { stage: start ? 'em_producao' : 'a_fazer', stage_at: new Date().toISOString() }); },
+    async startTask(id, start = true) { const x = tasks.find((k) => k.id === id); Object.assign(x, { stage: start ? 'em_producao' : 'a_fazer', status: start ? 'incompleta' : 'nao_realizada', stage_at: new Date().toISOString() }); },
     async review(id, action, note = '', stage = null) {
       const x = tasks.find((k) => k.id === id);
       if (!x.reviewer_id) tasks.filter((k) => (k.root_id || k.id) === (x.root_id || x.id)).forEach((k) => { k.reviewer_id = me.id; });
       if (action === 'mover') {
         if (stage === 'em_alteracao') return this.review(id, 'alterar', note);
-        if (['a_fazer', 'em_producao'].includes(stage) && x.status === 'finalizada') Object.assign(x, { status: 'pendente', completed_at: null });
+        x.status = ['a_fazer'].includes(stage) ? 'nao_realizada' : stage === 'em_producao' ? 'incompleta' : 'finalizada';
+        if (x.status !== 'finalizada') x.completed_at = null;
         Object.assign(x, { stage, stage_at: new Date().toISOString() }); autoSchedule(x); return;
       }
       const nowIso = new Date().toISOString();
       if (action === 'alterar') {
-        if (x.task_date === t && x.status !== 'finalizada') Object.assign(x, { status: 'em_alteracao', stage: 'em_alteracao', review_note: note, stage_at: nowIso });
+        if (x.task_date === t && x.status !== 'finalizada') Object.assign(x, { status: 'incompleta', stage: 'em_alteracao', review_note: note, stage_at: nowIso });
         else {
           x.stage = 'em_alteracao'; x.stage_at = nowIso;
           tasks.push({ ...x, id: uid(), task_date: t, due_date: x.due_date > t ? x.due_date : t, status: 'em_alteracao', justification: '', review_note: note, completed_at: null, carried_from: null, created_at: nowIso });
@@ -763,11 +773,14 @@ function demoApi() {
     async addCheck(rootId, text, position) { const c = { id: uid(), root_id: rootId, text, position, done: false, created_by: me.id }; checks.push(c); return wait(c); },
     async setCheck(id, done) { const c = checks.find((k) => k.id === id); Object.assign(c, { done, done_by: done ? me.id : null }); return wait(c); },
     async deleteCheck(id) { checks.splice(checks.findIndex((k) => k.id === id), 1); },
-    async starDays(from, to) {
-      const out = []; let d = from; let k = 0;
-      while (d <= to && k++ < 400) { people.forEach((p, i) => { if ((Number(d.slice(8)) + i * 3) % 4 === 0) out.push({ user_id: p.id, day: d, earned: true }); }); d = addDays(d, 1); }
-      return wait(out);
+    async starAwards(from, to) {
+      return wait(awards.filter((a) => (!from || a.created_at.slice(0, 10) >= from) && (!to || a.created_at.slice(0, 10) <= to)).sort((a, b) => b.created_at.localeCompare(a.created_at)));
     },
+    async giveStars(userId, stars, reason = '') {
+      awards.push({ id: uid(), user_id: userId, stars, reason, given_by: me.id, created_at: new Date().toISOString() });
+      const p = people.find((k) => k.id === userId); p.stars = Math.max(0, awards.filter((a) => a.user_id === userId).reduce((s, a) => s + a.stars, 0));
+    },
+    async sendToReview(id) { const x = tasks.find((k) => k.id === id); Object.assign(x, { stage: 'revisao_interna', status: 'finalizada', completed_at: new Date().toISOString(), stage_at: new Date().toISOString() }); },
     async events(from, to) { return wait(events.filter((e) => e.starts_at >= from && e.starts_at < to).sort((a, b) => a.starts_at.localeCompare(b.starts_at))); },
     async saveEvent(e) {
       if (e.id) { const x = events.find((k) => k.id === e.id); Object.assign(x, e); return wait(x); }

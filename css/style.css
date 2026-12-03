@@ -1715,3 +1715,16 @@ body.sheet-instant .sheet, body.sheet-instant .overlay { animation: none !import
 .tn-pop p { color: var(--muted); font-size: 13.5px; margin: 4px 0 12px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
 .team-face { flex: 0 0 auto !important; min-width: 0 !important; box-sizing: border-box; display: inline-grid; place-items: center; flex: none; background: rgba(155,93,229,.18); border: 1px solid rgba(155,93,229,.6); color: #c9a6ff; }
 .team-face svg { width: 60%; height: 60%; }
+
+/* estrelas por mérito */
+.rk-give { flex: none; gap: 6px; }
+.rk-give svg { width: 14px; height: 14px; }
+.rk-amt { flex: none; min-width: 52px; display: inline-flex; align-items: center; gap: 3px; font-weight: 500; color: #f5c542; }
+.rk-amt.neg { color: var(--muted); }
+.rk-amt svg { width: 14px; height: 14px; }
+.rk-hist .info b small { font-weight: 400; font-size: 12px; }
+.gs-n { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.gs-n > b { font-size: 28px; min-width: 40px; text-align: center; }
+.gs-q { display: flex; gap: 6px; margin-left: auto; }
+.gs-q .tag { cursor: pointer; }
+@media (max-width: 560px) { .rk-give span { display: none; } .gs-q { margin-left: 0; width: 100%; } }

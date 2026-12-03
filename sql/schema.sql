@@ -463,7 +463,34 @@ begin
          justification = case when justification = '' then 'Não foi marcada no dia.' else justification end
    where task_date < t and status = 'pendente';
 
-  -- 2) estrelas agora são dadas à mão pelo administrador (por mérito)
+  -- 2) estrelas automáticas: dia perfeito = todas as tarefas do dia enviadas para a revisão até o prazo.
+  --    Entram no mesmo histórico das estrelas por mérito (dadas pelo administrador).
+  with novos as (
+    insert into public.star_days (user_id, day, earned)
+    select assigned_to, task_date,
+           bool_and(status = 'finalizada'
+                    and (completed_at at time zone 'America/Sao_Paulo')::date <= due_date)
+      from public.tasks
+     where task_date < t and assigned_to is not null
+     group by assigned_to, task_date
+    on conflict (user_id, day) do nothing
+    returning user_id, day, earned
+  ), ganhos as (
+    insert into public.star_awards (user_id, stars, reason, created_at)
+    select n.user_id, 1, 'Dia perfeito', (n.day::timestamp + interval '18 hours') at time zone 'America/Sao_Paulo'
+      from novos n join public.profiles p on p.id = n.user_id
+     where n.earned
+    returning user_id, created_at
+  )
+  insert into public.task_notifications (user_id, stage, title, body, dedup)
+  select g.user_id, 'estrela', '⭐ Dia perfeito: +1 estrela!', 'Você entregou todas as demandas do dia dentro do prazo.',
+         'dia:' || g.user_id || ':' || to_char(g.created_at, 'YYYYMMDD')
+    from ganhos g
+  on conflict (dedup) do nothing;
+
+  update public.profiles p
+     set stars = greatest(coalesce((select sum(a.stars) from public.star_awards a where a.user_id = p.id), 0), 0)
+   where p.stars is distinct from greatest(coalesce((select sum(a.stars) from public.star_awards a where a.user_id = p.id), 0), 0);
 
   -- 3) incompleta / não realizada / em alteração passam para hoje com o mesmo status
   insert into public.tasks (title, description, priority, task_date, due_date, assigned_to, created_by,

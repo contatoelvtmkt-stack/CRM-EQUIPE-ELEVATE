@@ -550,7 +550,7 @@ export async function viewRanking() {
     .map((p) => ({ ...p, stars: starsOf(p) })).sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name));
   const max = Math.max(1, ...ppl.map((p) => p.stars));
   const when = (iso) => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' }).format(new Date(iso));
-  view().innerHTML = `${topBar('Estrelas por mérito', 'Ranking')}
+  view().innerHTML = `${topBar('Dias perfeitos e mérito viram estrelas', 'Ranking')}
     <div class="page">
       <div class="rk-filter rise">
         <div class="seg" id="rk-p">${RK_PERIODS.map(([k, l]) => `<button type="button" data-v="${k}" class="${per === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -559,7 +559,7 @@ export async function viewRanking() {
       </div>
       <section class="hero rise" style="--i:1;margin-top:10px">
         <div class="label"><b>Como ganhar</b></div>
-        <p style="margin-top:8px;line-height:1.5">As estrelas são dadas pelo <b>administrador</b>, por <b style="color:var(--red)">merecimento</b>: entregas caprichadas, prazos cumpridos, ajuda ao time e elogios de clientes. Quem tem mais estrelas corre na frente.</p>
+        <p style="margin-top:8px;line-height:1.5">Envie <b>todas</b> as demandas do dia para a revisão dentro do prazo e ganhe <b style="color:var(--red)">1 estrela</b> automática. O <b>administrador</b> também dá estrelas por <b style="color:var(--red)">merecimento</b>. Quem tem mais estrelas corre na frente.</p>
         ${seta}
       </section>
       <section class="card race rise" style="--i:2" aria-label="Corrida do ranking">

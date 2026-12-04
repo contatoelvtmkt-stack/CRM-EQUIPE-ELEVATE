@@ -629,7 +629,8 @@ drop function if exists public.google_status();
 create or replace function public.google_status() returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object('connected', exists (select 1 from public.google_agency where id = 1),
-                           'email', (select email from public.google_agency where id = 1))
+                           'email', (select email from public.google_agency where id = 1),
+                           'drive', coalesce((select scope like '%drive.readonly%' from public.google_agency where id = 1), false))
   where public.is_member()
 $$;
 create or replace function public.google_disconnect() returns void

@@ -55,6 +55,7 @@ export const google = {
     return `<section class="card ag-google rise"><h3>${GLOGO} Google Agenda e Meet da agência</h3>
       ${on ? `<p class="muted">Conectado em <b style="color:var(--white)">${esc(this.status.email || 'conta da agência')}</b>. Ao criar um compromisso, marque "Criar Google Meet": o link é gerado e todos os participantes recebem o convite.</p>
         ${this.info ? `<p class="g-info ${this.info.ok ? 'ok' : 'err'}">${this.info.ok ? `${this.info.n} compromisso${this.info.n === 1 ? '' : 's'} do Google neste período${this.info.cals?.length ? ` (agendas: ${esc(this.info.cals.join(', '))})` : ''}.${this.info.hint ? `<br><b>${esc(this.info.hint)}</b>` : ''}` : `Não foi possível ler a agenda: ${esc(this.info.msg)}`}</p>` : ''}
+        ${adm && this.status.drive === false ? `<p class="g-info err">Para o Jeremias IA ler as pastas do Drive, reconecte a conta e aceite a permissão de leitura do Drive.</p><button class="btn btn-white btn-sm" data-g="on" style="width:100%;margin-top:10px">${GLOGO} Reconectar e liberar o Drive</button>` : ''}
         ${adm ? '<button class="btn btn-ghost btn-sm" data-g="off" style="width:100%;margin-top:10px">Desconectar</button>' : ''}`
       : adm ? `<p class="muted">Conecte a conta Google da agência uma vez. Todos da equipe passam a criar reuniões com Meet direto daqui.</p>
         <button class="btn btn-white btn-sm" data-g="on" style="width:100%;margin-top:10px">${GLOGO} Conectar Google da agência</button>`

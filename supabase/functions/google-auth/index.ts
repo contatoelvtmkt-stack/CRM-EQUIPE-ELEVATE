@@ -18,7 +18,7 @@ const clean = (v?: string) => (v ?? '').trim().replace(/^["']|["']$/g, '');
 const CID = clean(Deno.env.get('GOOGLE_CLIENT_ID'));
 const CSECRET = clean(Deno.env.get('GOOGLE_CLIENT_SECRET'));
 const REDIRECT = `${URL_}/functions/v1/google-auth`;
-const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/drive.file'];
+const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.readonly', 'https://www.googleapis.com/auth/drive.file', 'https://www.googleapis.com/auth/drive.readonly'];
 // só volta para endereços do próprio CRM
 // endereços extras do CRM (ex.: domínio na Hostinger) no secret APP_ORIGINS, separados por vírgula
 const ORIGINS = clean(Deno.env.get('APP_ORIGINS')).split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
@@ -90,6 +90,97 @@ async function g(token: string, url: string, init: RequestInit = {}) {
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error?.message || `Erro ${r.status} no Google`);
   return d;
+}
+
+// ---------- Drive (somente leitura) ----------
+const FOLDER = 'application/vnd.google-apps.folder';
+const FIELDS = 'id,name,mimeType,modifiedTime,createdTime,size,webViewLink,parents,owners(displayName),lastModifyingUser(displayName)';
+const TYPE: Record<string, string> = {
+  [FOLDER]: 'pasta', 'application/vnd.google-apps.document': 'documento Google', 'application/vnd.google-apps.spreadsheet': 'planilha Google',
+  'application/vnd.google-apps.presentation': 'apresentação Google', 'application/pdf': 'PDF', 'application/vnd.google-apps.shortcut': 'atalho'
+};
+const kind = (m: string) => TYPE[m] || (m.startsWith('image/') ? 'imagem' : m.startsWith('video/') ? 'vídeo' : m.startsWith('audio/') ? 'áudio' : /sheet|excel|csv/.test(m) ? 'planilha' : /word|document|text/.test(m) ? 'documento' : /presentation|powerpoint/.test(m) ? 'apresentação' : 'outro');
+const slimF = (f: Obj) => ({ id: f.id, nome: f.name, tipo: kind(f.mimeType), modificado: f.modifiedTime, criado: f.createdTime, tamanho_mb: f.size ? Math.round(Number(f.size) / 1048576 * 10) / 10 : undefined, por: f.lastModifyingUser?.displayName, link: f.webViewLink });
+const esc_ = (s: string) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+async function dlist(token: string, q: string, max = 200, order = 'folder,name') {
+  const out: Obj[] = []; let pageToken = '';
+  while (out.length < max) {
+    const p = new URLSearchParams({ q, fields: `nextPageToken,files(${FIELDS})`, pageSize: String(Math.min(200, max - out.length)), orderBy: order, supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', corpora: 'allDrives', ...(pageToken ? { pageToken } : {}) });
+    const d = await g(token, `https://www.googleapis.com/drive/v3/files?${p}`);
+    out.push(...(d.files ?? [])); pageToken = d.nextPageToken || ''; if (!pageToken) break;
+  }
+  return out;
+}
+async function folderId(token: string, b: Obj) {
+  if (b.pasta_id) return String(b.pasta_id);
+  if (!b.pasta_nome) return 'root';
+  const f = await dlist(token, `mimeType='${FOLDER}' and trashed=false and name contains '${esc_(b.pasta_nome)}'`, 10, 'modifiedTime desc');
+  if (!f.length) throw new Error(`Nenhuma pasta com o nome "${b.pasta_nome}" no Drive.`);
+  return f[0].id;
+}
+async function drive(token: string, b: Obj): Promise<Obj> {
+  const op = String(b.op || '');
+  if (op === 'buscar') {
+    const txt = String(b.texto || '').trim();
+    const conds = ['trashed=false'];
+    if (txt) conds.push(`(name contains '${esc_(txt)}' or fullText contains '${esc_(txt)}')`);
+    if (b.somente_pastas) conds.push(`mimeType='${FOLDER}'`);
+    if (b.desde) conds.push(`modifiedTime >= '${new Date(b.desde).toISOString()}'`);
+    const files = await dlist(token, conds.join(' and '), 40, 'modifiedTime desc');
+    return { total: files.length, arquivos: files.map(slimF) };
+  }
+  if (op === 'listar') {
+    const id = await folderId(token, b);
+    const files = await dlist(token, `'${esc_(id)}' in parents and trashed=false`, 300);
+    return { pasta_id: id, total: files.length, itens: files.map(slimF) };
+  }
+  if (op === 'metricas') {
+    // percorre a pasta e as subpastas (até 4 níveis / 3000 itens) e resume o que tem dentro
+    const root = await folderId(token, b);
+    const [meta] = root === 'root' ? [{ name: 'Meu Drive' }] : [await g(token, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(root)}?fields=name&supportsAllDrives=true`)];
+    const porTipo: Record<string, number> = {}; const subpastas: Obj[] = []; const recentes: Obj[] = [];
+    let total = 0, bytes = 0, visitados = 0;
+    const walk = async (id: string, depth: number, path: string, sub: Obj | null) => {
+      if (visitados > 3000) return;
+      const items = await dlist(token, `'${esc_(id)}' in parents and trashed=false`, 1000);
+      visitados += items.length;
+      for (const f of items) {
+        if (f.mimeType === FOLDER) {
+          const s = sub ?? { nome: `${path}${f.name}`, id: f.id, arquivos: 0, tamanho_mb: 0, ultima_alteracao: '' };
+          if (!sub) subpastas.push(s);
+          if (depth < 4) await walk(f.id, depth + 1, `${path}${f.name}/`, s);
+          continue;
+        }
+        total++; bytes += Number(f.size || 0); porTipo[kind(f.mimeType)] = (porTipo[kind(f.mimeType)] || 0) + 1;
+        recentes.push({ ...slimF(f), pasta: path || '(raiz)' });
+        if (sub) { sub.arquivos++; sub.tamanho_mb += Number(f.size || 0) / 1048576; if (f.modifiedTime > sub.ultima_alteracao) sub.ultima_alteracao = f.modifiedTime; }
+      }
+    };
+    await walk(root, 1, '', null);
+    recentes.sort((a, z) => String(z.modificado).localeCompare(String(a.modificado)));
+    const semana = new Date(Date.now() - 7 * 864e5).toISOString(), mes = new Date(Date.now() - 30 * 864e5).toISOString();
+    return {
+      pasta: meta.name, pasta_id: root, arquivos: total, tamanho_total_mb: Math.round(bytes / 1048576), por_tipo: porTipo,
+      alterados_7_dias: recentes.filter((r) => r.modificado >= semana).length, alterados_30_dias: recentes.filter((r) => r.modificado >= mes).length,
+      subpastas: subpastas.map((s) => ({ ...s, tamanho_mb: Math.round(s.tamanho_mb) })), mais_recentes: recentes.slice(0, 25),
+      incompleto: visitados > 3000 ? 'pasta muito grande: o resumo considera os primeiros 3000 itens' : undefined
+    };
+  }
+  if (op === 'ler') {
+    const id = String(b.arquivo_id || '');
+    if (!id) throw new Error('Informe o arquivo.');
+    const f = await g(token, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=${FIELDS}&supportsAllDrives=true`);
+    const exp: Record<string, string> = { 'application/vnd.google-apps.document': 'text/plain', 'application/vnd.google-apps.spreadsheet': 'text/csv', 'application/vnd.google-apps.presentation': 'text/plain' };
+    let url = '';
+    if (exp[f.mimeType]) url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}/export?mimeType=${encodeURIComponent(exp[f.mimeType])}`;
+    else if (/^text\/|json|csv|xml/.test(f.mimeType) && Number(f.size || 0) < 3e6) url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`;
+    else return { arquivo: slimF(f), conteudo: null, aviso: `Não dá para ler o conteúdo de ${kind(f.mimeType)} por aqui; só os dados do arquivo.` };
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok) throw new Error(`Não foi possível ler o arquivo (${r.status}).`);
+    const t = await r.text();
+    return { arquivo: slimF(f), conteudo: t.slice(0, 40000), cortado: t.length > 40000 || undefined, obs: f.mimeType.includes('spreadsheet') ? 'planilha Google: só a primeira aba vem no CSV' : undefined };
+  }
+  throw new Error('Operação do Drive desconhecida.');
 }
 
 async function callback(url: URL) {
@@ -197,6 +288,17 @@ Deno.serve(async (req) => {
         })
       });
       return json({ meet_url: created.hangoutLink ?? null, event_id: created.id, html_link: created.htmlLink });
+    }
+    if (body.action === 'drive') {
+      // leitura do Google Drive da agência para o Jeremias IA (só leitura; nada é alterado)
+      const [st] = await db('app_settings?id=eq.1&select=data').catch(() => [{}]);
+      const per = (k: string, d: string[]) => (Array.isArray(st?.data?.perms?.[k]) ? st.data.perms[k] : d);
+      const ok = me.role === 'admin' || per('manager', ['admin', 'gestora']).includes(me.role) || per('reviewer', ['admin', 'gestora', 'social_media']).includes(me.role);
+      if (!ok) return json({ error: 'Sua função não tem acesso ao Drive da agência.' }, 403);
+      const [conn] = await db('google_agency?id=eq.1&select=scope');
+      if (!conn) return json({ error: 'O Google da agência não está conectado (Agenda → Conectar Google).' }, 400);
+      if (!/drive\.readonly|auth\/drive( |$)/.test(conn.scope || '')) return json({ error: 'O Google da agência foi conectado antes da permissão de leitura do Drive. O administrador precisa reconectar em Agenda → Desconectar → Conectar Google da agência.' }, 400);
+      return json(await drive(await accessToken(), body));
     }
     if (body.action === 'drive_folder') {
       if (!['admin', 'gestora', 'social_media'].includes(me.role)) return json({ error: 'Sem permissão.' }, 403);

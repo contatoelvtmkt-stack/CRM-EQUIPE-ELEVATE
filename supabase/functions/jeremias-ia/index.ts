@@ -95,20 +95,20 @@ const GUIA = `Como o CRM da Elevate funciona (use para ensinar a pessoa a usar a
 - Onboarding: modelos de formulário em etapas, link temporário para o cliente responder e checklists de entrada de clientes e funcionários.
 - Agendar posts: calendário dos posts de todos os clientes. Redes conectadas: Instagram, Facebook e Meta Ads de cada cliente.
 - Automações: comentário ou Direct com palavra-chave → conversa automática no Direct, com resultados e funil.
-- Demandas do dia: No fim do dia, cada demanda é marcada como Finalizada, Incompleta, Não realizada (com o motivo) ou fica Em alteração. O que não foi finalizado volta sozinho no dia seguinte.
+- Demandas do dia: o status segue a etapa do Kanban sozinho (A fazer = Não realizada; Em produção e Em alteração = Incompleta; Revisão interna em diante = Finalizada). O que não foi entregue volta sozinho no dia seguinte. Quem produz usa "Enviar para revisão interna" dentro da tarefa.
 - Painel: metas da empresa e o status do dia do time todo.
-- Kanban (Produção): etapas A fazer → Em alteração → Revisão interna → Revisão do cliente → Agendamento → Concluído. Arraste os cards entre as etapas. Na Revisão interna, "Aprovar e enviar ao cliente" gera um link para o cliente aprovar ou pedir alteração. Em Agendamento, "Confirmar agendamento" e "Publicar agora" publicam no Instagram vinculado.
+- Kanban (Produção): etapas A fazer → Em produção → Revisão interna → Em alteração → Revisão do cliente → Agendamento → Concluído. Da Revisão interna em diante o responsável é a equipe de revisão (social media, gestão e admin); quem muda a etapa gera aviso com som e no celular para os envolvidos. Arraste os cards entre as etapas. Na Revisão interna, "Aprovar e enviar ao cliente" gera um link para o cliente aprovar ou pedir alteração. Em Agendamento, "Confirmar agendamento" e "Publicar agora" publicam no Instagram vinculado.
 - Cada tarefa tem anexos, legenda, data e hora da postagem e comentários (inclusive os pedidos de alteração do cliente).
 - Relatórios: relatório do Instagram, Facebook e tráfego pago de cada cliente por período, com PDF. "Enviar ao cliente" gera um link de 7 dias onde o cliente vê o relatório e avalia com estrelas.
 - Satisfação: média das avaliações dos clientes e cada comentário.
-- Ranking: quem entrega todas as demandas do dia no prazo ganha uma estrela.
+- Ranking: quem envia todas as demandas do dia para a revisão no prazo ganha uma estrela automática; o administrador também dá estrelas por mérito, com motivo.
 - Chat da equipe: mensagens, fotos e vídeos para o time.
 - Saldos de anúncios: saldo das contas de anúncios de cada cliente e alerta de saldo baixo.
 - Financeiro e Configurações: só o administrador. Nas Configurações o admin muda funções, acessos, menus e liga ou desliga recursos.
 - Menu da conta (foto no canto superior direito): perfil, tema claro ou escuro e sair.
 - Nova tarefa: botão vermelho "+".`;
 
-function systemPrompt(agent: string, me: Obj, ctx: string, settings: Obj = {}) {
+function systemPrompt(agent: string, me: Obj, ctx: string, settings: Obj = {}, drive = false) {
   const a = agentOf(agent, settings) ?? AGENTS.admin;
   const hoje = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'full', timeStyle: 'short' }).format(new Date());
   return `Você é o Jeremias, o assistente de IA do CRM da Elevate, uma agência de marketing digital. Neste chat você atua como "${a.name}", especialista em ${a.focus}.
@@ -121,7 +121,8 @@ Como responder:
 - Use os dados do CRM abaixo quando forem relevantes. Ao falar de números, cite o período e o cliente. Não invente dados: se algo não estiver nos dados, diga que não encontrou e sugira onde ver no CRM.
 - Ao explicar métricas, diga o que o número significa, se está bom ou ruim comparado ao período anterior e uma ação prática.
 - Você não executa ações no CRM (não cria nem altera tarefas); explique o passo a passo para a pessoa fazer.
-
+${drive ? `- Você tem acesso de LEITURA ao Google Drive da agência pelas ferramentas drive_*. Quando o pedido envolver pastas, arquivos, entregas, materiais ou planilhas do Drive, use as ferramentas antes de responder (pode chamar várias seguidas: buscar a pasta, ver as métricas, abrir um arquivo). Cite nomes de pastas/arquivos e datas, e inclua o link quando ajudar. Você não cria, move nem apaga nada no Drive.
+` : ''}
 ${GUIA}
 
 Dados do CRM visíveis para ${me.name} (atualizados agora):
@@ -200,27 +201,60 @@ async function buildContext(me: Obj, settings: Obj, jwt = '') {
   return out.join('\n\n');
 }
 
+// ---------- ferramentas do Google Drive (somente leitura, pela função google-auth) ----------
+const DRIVE_TOOLS = [{ functionDeclarations: [
+  { name: 'drive_buscar', description: 'Busca arquivos e pastas no Google Drive da agência pelo nome ou pelo texto de dentro. Use para achar a pasta de um cliente ou um arquivo.',
+    parameters: { type: 'OBJECT', properties: { texto: { type: 'STRING', description: 'palavras para buscar (ex.: nome do cliente, "roteiro", "relatório")' }, somente_pastas: { type: 'BOOLEAN' }, desde: { type: 'STRING', description: 'só alterados a partir desta data (AAAA-MM-DD)' } } } },
+  { name: 'drive_listar', description: 'Lista o conteúdo direto de uma pasta (arquivos e subpastas, com tipo, data e tamanho). Sem pasta = raiz do Meu Drive.',
+    parameters: { type: 'OBJECT', properties: { pasta_id: { type: 'STRING' }, pasta_nome: { type: 'STRING', description: 'nome da pasta, se não souber o id' } } } },
+  { name: 'drive_metricas', description: 'Resumo de uma pasta com todas as subpastas: quantidade de arquivos por tipo, tamanho, o que foi alterado nos últimos 7 e 30 dias, totais por subpasta e os arquivos mais recentes.',
+    parameters: { type: 'OBJECT', properties: { pasta_id: { type: 'STRING' }, pasta_nome: { type: 'STRING' } } } },
+  { name: 'drive_ler', description: 'Lê o conteúdo de um arquivo de texto: documento Google, planilha Google (primeira aba em CSV), apresentação Google, CSV ou TXT.',
+    parameters: { type: 'OBJECT', properties: { arquivo_id: { type: 'STRING' } }, required: ['arquivo_id'] } }
+] }];
+async function runDrive(jwt: string, name: string, args: Obj) {
+  const op = { drive_buscar: 'buscar', drive_listar: 'listar', drive_metricas: 'metricas', drive_ler: 'ler' }[name];
+  if (!op) return { erro: 'ferramenta desconhecida' };
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 25000);
+  try {
+    const r = await fetch(`${URL_}/functions/v1/google-auth`, { method: 'POST', signal: ctl.signal, headers: { Authorization: `Bearer ${jwt}`, apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'drive', op, ...args }) });
+    const d = await r.json().catch(() => ({}));
+    return r.ok ? d : { erro: d.error || `erro ${r.status}` };
+  } catch (e) { return { erro: (e as Error).name === 'AbortError' ? 'o Drive demorou demais para responder' : (e as Error).message }; } finally { clearTimeout(t); }
+}
+
 // ---------- Gemini ----------
-async function gemini(system: string, history: Obj[]) {
+async function gemini(system: string, history: Obj[], tools?: { decl: Obj[]; run: (name: string, args: Obj) => Promise<Obj> }) {
   const base = {
     systemInstruction: { parts: [{ text: system }] },
     // junta mensagens seguidas do mesmo lado (ex.: pergunta que ficou sem resposta por erro)
     contents: history.reduce((acc: Obj[], m) => { const last = acc[acc.length - 1]; if (last && last.role === m.role) { last.parts[0].text += `\n\n${m.content}`; if (m.parts?.length) last.parts.push(...m.parts); } else acc.push({ role: m.role, parts: [{ text: m.content }, ...(m.parts || [])] }); return acc; }, [])
   };
-  const call = async (model: string, thinking: boolean) => {
+  const call = async (model: string, thinking: boolean, contents: Obj[] = base.contents) => {
     const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 20000);
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI },
-        body: JSON.stringify({ ...base, generationConfig: { temperature: 0.7, maxOutputTokens: 2048, ...(thinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } })
+        body: JSON.stringify({ ...base, contents, ...(tools ? { tools: tools.decl } : {}), generationConfig: { temperature: 0.7, maxOutputTokens: 2048, ...(thinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } })
       });
       return { r, d: await r.json().catch(() => ({})) };
     } catch { return { r: { ok: false, status: 504 } as Response, d: { error: { message: 'demorou mais de 20s' } } as Obj }; } finally { clearTimeout(timer); }
   };
   const errs: string[] = [];
   for (const model of GEMINI ? await geminiModels() : []) {
-    let { r, d } = await call(model, true);
-    if (!r.ok && r.status === 400 && !/API key/i.test(d.error?.message || '')) ({ r, d } = await call(model, false)); // alguns modelos não aceitam a opção de "pensar"
+    let thinking = true;
+    let { r, d } = await call(model, thinking);
+    if (!r.ok && r.status === 400 && !/API key/i.test(d.error?.message || '')) { thinking = false; ({ r, d } = await call(model, thinking)); } // alguns modelos não aceitam a opção de "pensar"
+    // ferramentas: o modelo pede (ex.: ler o Drive), a função executa e devolve o resultado, até 6 rodadas
+    let contents = base.contents;
+    for (let step = 0; r.ok && tools && step < 6; step++) {
+      const cont = d.candidates?.[0]?.content;
+      const calls = (cont?.parts ?? []).filter((p: Obj) => p.functionCall);
+      if (!calls.length) break;
+      const results = await Promise.all(calls.map(async (p: Obj) => ({ functionResponse: { name: p.functionCall.name, response: { resultado: await tools.run(p.functionCall.name, p.functionCall.args || {}) } } })));
+      contents = [...contents, cont, { role: 'user', parts: results }];
+      ({ r, d } = await call(model, thinking, contents));
+    }
     if (r.ok) {
       const text = (d.candidates?.[0]?.content?.parts ?? []).filter((p: Obj) => !p.thought).map((p: Obj) => p.text ?? '').join('').trim();
       if (text) return text;
@@ -316,7 +350,11 @@ Deno.serve(async (req) => {
     }
     const history = [...past.reverse().map((m) => ({ ...m, content: m.content })), { role: 'user', content: text, parts }];
     const ctx = await ctxP;
-    const reply = await gemini(systemPrompt(chat.agent, me, ctx, settings), history);
+    // Drive da agência: só para quem é da gestão ou da equipe de revisão
+    const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+    const driveOk = (hasPerm(settings, 'manager', me.role) || hasPerm(settings, 'reviewer', me.role)) &&
+      /drive\.readonly/.test(((await db('google_agency?id=eq.1&select=scope').catch(() => []))[0]?.scope) || '');
+    const reply = await gemini(systemPrompt(chat.agent, me, ctx, settings, driveOk), history, driveOk ? { decl: DRIVE_TOOLS, run: (n, a) => runDrive(jwt, n, a) } : undefined);
     await insert('ai_messages', { chat_id: chat.id, role: 'model', content: reply.slice(0, 20000) });
     await db(`ai_chats?id=eq.${chat.id}`, { method: 'PATCH', body: JSON.stringify({ updated_at: new Date().toISOString() }) });
     return json({ chat_id: chat.id, title: chat.title, agent: chat.agent, reply });

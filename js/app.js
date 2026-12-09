@@ -89,6 +89,16 @@ function taskPopup(n) {
 
 // atualização em tempo real: quando alguém mexe numa tarefa, recarrega a tela
 let rtTimer = null, rtPending = false, rtUnsub = null;
+// dados novos chegaram em segundo plano (a tela abriu com o que estava guardado): redesenha sem piscar
+let freshTimer = null;
+window.addEventListener('elvt:fresh', () => {
+  clearTimeout(freshTimer);
+  freshTimer = setTimeout(() => {
+    if (!['visao', 'fluxo', 'agenda'].includes(state.tab)) return;
+    if (sheetOpen || document.querySelector('.rep-view, .onb, .jer-wrap, input:focus, textarea:focus') || document.body.classList.contains('is-dragging')) return;
+    refreshView(true, true);
+  }, 150);
+});
 function startRealtime() {
   if (rtUnsub || !api.subscribeTasks) return;
   rtUnsub = api.subscribeTasks((type) => {
@@ -117,6 +127,8 @@ async function enter() {
   else setTimeout(maybeJeremias, 4000);
   startRealtime();
   startNotices();
+  // adianta os dados das outras telas principais, para abrirem na hora
+  setTimeout(() => { if (isReviewer()) api.pipeline().catch(() => {}); }, 1500);
   const tq = new URLSearchParams(location.search).get('task');
   if (tq) { const qs = new URLSearchParams(location.search); const tt = qs.get('ttab') || undefined; qs.delete('task'); qs.delete('ttab'); history.replaceState(null, '', `${location.pathname}${qs.toString() ? '?' + qs : ''}${location.hash}`); setTimeout(() => openTask(tq, tt), 900); }
   // saldo baixo nas contas de anúncios (admin e gestor de tráfego)
@@ -310,8 +322,9 @@ document.addEventListener('click', (e) => {
 
 // botão "Atualizar" em todo menu: recarrega só a tela aberta
 let currentView = null;
-async function refreshView(silent = false) {
+async function refreshView(silent = false, keepCache = false) {
   if (!currentView) return;
+  if (!keepCache) api.clearCache?.();
   const y = window.scrollY;
   const kb = document.querySelector('.kanban'); const kx = kb ? kb.scrollLeft : 0;
   try { await currentView(); } catch (e) { if (!silent) toast(e.message); }

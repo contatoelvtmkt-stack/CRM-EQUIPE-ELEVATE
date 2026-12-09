@@ -937,4 +937,48 @@ function demoApi() {
 }
 
 const DEMO = new URLSearchParams(location.search).has('demo');
-export const api = DEMO ? demoApi() : supabaseApi();
+// Cache das leituras mais pesadas: a tela abre na hora com o que já foi carregado e
+// busca a versão nova em segundo plano (se mudou, avisa com o evento 'elvt:fresh').
+// Qualquer gravação (criar, mover, comentar...) limpa o cache.
+const READS = new Set(['pipeline', 'tasks', 'events', 'feedbacks', 'goalsProgress', 'profiles', 'clients']);
+const FRESH_MS = 15000, KEEP_MS = 10 * 60000;
+function withCache(a) {
+  const memo = new Map();
+  const clear = () => memo.clear();
+  const wrapped = new Proxy(a, {
+    get(t, k) {
+      const v = t[k];
+      if (typeof v !== 'function' || k === 'clearCache') return v;
+      if (READS.has(k)) {
+        return (...args) => {
+          const key = k + JSON.stringify(args);
+          const c = memo.get(key);
+          const fetchIt = () => {
+            const p = v.apply(t, args).then((d) => {
+              const old = memo.get(key);
+              memo.set(key, { t: Date.now(), d, s: JSON.stringify(d) });
+              return { d, changed: old && old.s !== memo.get(key).s };
+            });
+            p.catch(() => memo.delete(key));
+            return p;
+          };
+          if (c && Date.now() - c.t < FRESH_MS) return Promise.resolve(c.d);
+          if (c && Date.now() - c.t < KEEP_MS) {
+            if (!c.loading) {
+              c.loading = true;
+              fetchIt().then((r) => { if (r.changed) window.dispatchEvent(new CustomEvent('elvt:fresh')); }).catch(() => { c.loading = false; });
+            }
+            return Promise.resolve(c.d);
+          }
+          return fetchIt().then((r) => r.d);
+        };
+      }
+      if (!/^(add|create|delete|remove|save|update|set|give|start|send|review|reorder|duplicate|confirm|unconfirm|publish|mark|new|renew|upload|refresh|generate|rollover|financeSync|igSubscribe|aiSend|aiDelete)/.test(k)) return v.bind(t);
+      // gravação: limpa o cache depois
+      return (...args) => { const r = v.apply(t, args); Promise.resolve(r).finally(clear).catch(() => {}); return r; };
+    }
+  });
+  a.clearCache = clear;
+  return wrapped;
+}
+export const api = withCache(DEMO ? demoApi() : supabaseApi());

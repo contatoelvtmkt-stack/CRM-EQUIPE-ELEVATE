@@ -30,11 +30,20 @@ export async function viewAgenda() {
   const gridEnd = days[41];
   const o = opt();
   const rev = isReviewer();
-  const [evs, pipe, mine, gevs] = await Promise.all([
-    api.events(brIso(gridStart), brIso(addDays(gridEnd, 1))).catch((e) => { toast(e.message); return []; }),
+  // Google Agenda não segura a tela: usa o que já tem guardado e redesenha quando chegar
+  const gFrom = brIso(gridStart), gTo = brIso(addDays(gridEnd, 1));
+  const gc = o.google ? google._cache.get(`${gFrom}|${gTo}`) : null;
+  const gevs = gc?.v || [];
+  if (o.google && google.connected() && !(gc && Date.now() - gc.t < 60000)) {
+    const cur = cursor;
+    google.events(gFrom, gTo).then((v) => {
+      if (state.tab === 'agenda' && cursor === cur && JSON.stringify(v) !== JSON.stringify(gevs) && !document.querySelector('#sheet-root .sheet')) viewAgenda();
+    });
+  }
+  const [evs, pipe, mine] = await Promise.all([
+    api.events(gFrom, gTo).catch((e) => { toast(e.message); return []; }),
     rev ? api.pipeline().catch(() => []) : Promise.resolve([]),
-    rev ? Promise.resolve([]) : api.tasks({ from: gridStart, to: gridEnd, userId: state.me.id }).catch(() => []),
-    o.google ? google.events(brIso(gridStart), brIso(addDays(gridEnd, 1))) : Promise.resolve([])
+    rev ? Promise.resolve([]) : api.tasks({ from: gridStart, to: gridEnd, userId: state.me.id }).catch(() => [])
   ]);
   const linked = new Set(evs.map((e) => e.google_event_id).filter(Boolean));
   const tasks = rev ? pipe : mine;

@@ -79,6 +79,7 @@ export async function viewVisao() {
       if (state.tab === 'visao' && state.date === d && JSON.stringify(v) !== JSON.stringify(gevs) && !document.querySelector('#sheet-root .sheet')) viewVisao();
     });
   }
+  const goalsP = goalsCard().catch(() => '');
   const [week, evs, pipe, fbs, teamDay] = await Promise.all([
     api.tasks({ from: ws, to: addDays(ws, 6), userId: state.me.id }),
     api.events(dayStart, dayEnd).catch(() => []),
@@ -133,7 +134,7 @@ export async function viewVisao() {
           <div class="bar"><span class="f" style="width:${(s.finalizada / s.total) * 100}%"></span><span class="p" style="width:${(s.incompleta / s.total) * 100}%"></span><span class="n" style="width:${(s.nao_realizada / s.total) * 100}%"></span></div></span></div>`).join('') || '<p class="muted" style="font-size:13px">Sem demandas do time neste dia.</p>'}</div>`;
     state._vgDonut = dn;
   }
-  const goalsHtml = await goalsCard();
+  const goalsHtml = await goalsP;
 
   view().innerHTML = `${topBar(`${saudacao()},`, esc(firstName(state.me.name)))}
     <div class="page">

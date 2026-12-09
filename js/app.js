@@ -412,7 +412,7 @@ async function render() {
 }
 
 // ---------------------------------------------------------------------
-// Jeremias: cobra como estão as demandas de hora em hora, das 8h às 18h, de segunda a sexta (todo mundo).
+// Jeremias: cobra como estão as demandas 2 vezes ao dia, às 9h e às 15h, de segunda a sexta (todo mundo).
 // Com o CRM aberto: pop-up com som. Com o CRM fechado: notificação push (função jeremias-push).
 // ---------------------------------------------------------------------
 const JER_MSGS = [
@@ -428,11 +428,12 @@ const JER_MSGS = [
   (n) => `${n}, bora ver: tá fluindo ou tá travando? 🧩`,
   (n) => `Opa, ${n}! Como está a energia por aí? 🔋`
 ];
-const JER_FIRST = { 8: 'bom dia! ☀️ Bora começar o dia com tudo?', 12: 'já já é hora do almoço 🍽️ Como estão as demandas até aqui?', 18: 'reta final do dia! 🏁 Ficou tudo certo hoje?' };
+const JER_HOURS = [9, 15];
+const JER_FIRST = { 9: 'bom dia! ☀️ Como estão as demandas de hoje?', 15: 'boa tarde! 🚀 Como está o andamento das demandas?' };
 function brNow() {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', weekday: 'short', hour12: false }).formatToParts(new Date()).map((x) => [x.type, x.value]));
   const hour = Number(p.hour) % 24;
-  return { hour, slot: `${p.year}-${p.month}-${p.day}T${hour}`, workday: !['Sat', 'Sun'].includes(p.weekday) && hour >= 8 && hour <= 18 };
+  return { hour, slot: `${p.year}-${p.month}-${p.day}T${hour}`, workday: !['Sat', 'Sun'].includes(p.weekday) && JER_HOURS.includes(hour) };
 }
 const jerKey = () => `elvt-jer-slot-${state.me?.id}`;
 function jerMessage(hour) {

@@ -1,5 +1,5 @@
 // Supabase Edge Function: jeremias-push
-// O Jeremias cobra como estão as demandas de hora em hora (8h às 18h, segunda a sexta), por notificação no
+// O Jeremias cobra como estão as demandas 2 vezes ao dia (9h e 15h, segunda a sexta), por notificação no
 // celular e no computador, mesmo com o CRM fechado. A resposta (Tudo certo! / Devagar hoje) vai para a Energia do time.
 //   CRM:  POST { action: 'public_key' }                       → { key }  (para o aparelho ativar as notificações)
 //   CRM:  POST { action: 'test' }                             → envia uma cobrança de teste para quem pediu
@@ -89,9 +89,8 @@ const MSGS: ((n: string) => string)[] = [
   (n) => `Opa, ${n}! Como está a energia por aí? 🔋`
 ];
 const FIRST: Record<number, string> = {
-  8: 'Bom dia! ☀️ Bora começar o dia com tudo?',
-  12: 'Já já é hora do almoço 🍽️ Como estão as demandas até aqui?',
-  18: 'Reta final do dia! 🏁 Ficou tudo certo hoje?'
+  9: 'Bom dia! ☀️ Como estão as demandas de hoje?',
+  15: 'Boa tarde! 🚀 Como está o andamento das demandas?'
 };
 
 // envia uma notificação qualquer para uma lista de pessoas (todos os aparelhos delas)
@@ -231,7 +230,7 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     if (body.tick) {
       const t = br();
-      if (['Sat', 'Sun'].includes(t.weekday) || t.hour < 8 || t.hour > 18) return json({ ok: true, skipped: 'fora do horário' });
+      if (['Sat', 'Sun'].includes(t.weekday) || ![9, 15].includes(t.hour)) return json({ ok: true, skipped: 'fora do horário' });
       const [st] = await db('app_settings?select=data&id=eq.1').catch(() => [{}]);
       if (st?.data?.features?.lembrete_jeremias === false) return json({ ok: true, skipped: 'lembrete desligado nas Configurações' });
       const people = await db('profiles?select=id,name&active=eq.true&removed_at=is.null&role=neq.pendente');

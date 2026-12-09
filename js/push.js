@@ -1,4 +1,4 @@
-// Notificações do Jeremias (push): cobranças de hora em hora, 8h às 18h, segunda a sexta, mesmo com o CRM fechado.
+// Notificações do Jeremias (push): cobranças às 9h e às 15h, segunda a sexta, mesmo com o CRM fechado.
 import { api } from './api.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { toast, esc } from './ui.js';
@@ -44,7 +44,7 @@ export async function enablePush() {
   if (!sub) sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
   const j = sub.toJSON();
   await api.savePushSub({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, device: `${isIOS ? 'iPhone/iPad' : /Android/i.test(ua) ? 'Android' : 'Computador'} · ${new Date().toLocaleDateString('pt-BR')}` });
-  toast('Pronto! O Jeremias vai te chamar de hora em hora 🔔');
+  toast('Pronto! O Jeremias vai te chamar às 9h e às 15h 🔔');
   return true;
 }
 
@@ -66,7 +66,7 @@ export async function testPush() {
 export async function pushCard() {
   const st = (await pushState()).state;
   const msg = {
-    on: 'Ativadas neste aparelho. O Jeremias te chama de hora em hora, das 8h às 18h, de segunda a sexta.',
+    on: 'Ativadas neste aparelho. O Jeremias te chama às 9h e às 15h, de segunda a sexta.',
     off: 'Receba as cobranças do Jeremias no celular e no computador, mesmo com o CRM fechado.',
     'ios-install': 'No iPhone, primeiro instale o CRM: toque em Compartilhar <b>⎋</b> → <b>Adicionar à Tela de Início</b>. Depois abra o CRM pelo ícone novo e ative aqui.',
     denied: 'As notificações estão bloqueadas neste navegador. Libere em Configurações do site → Notificações e volte aqui.',

@@ -93,7 +93,7 @@ select cron.schedule(
      ) $$
 );
 
--- Jeremias: cobrança de hora em hora, 8h às 18h (Brasília), segunda a sexta, por notificação no celular/computador
+-- Jeremias: cobrança 2 vezes ao dia, às 9h e às 15h (Brasília = 12h e 18h UTC), segunda a sexta
 do $$
 begin
   perform cron.unschedule('jeremias-cobranca');
@@ -102,7 +102,7 @@ end $$;
 
 select cron.schedule(
   'jeremias-cobranca',
-  '0 11-21 * * 1-5',
+  '0 12,18 * * 1-5',
   $$ select net.http_post(
        url := 'https://yzpxyiisadexrwplcljp.supabase.co/functions/v1/jeremias-push',
        headers := '{"Content-Type": "application/json"}'::jsonb,

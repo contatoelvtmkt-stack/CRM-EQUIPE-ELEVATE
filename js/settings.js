@@ -28,7 +28,7 @@ const FEATURES = [
   ['alerta_saldo', 'Alerta de saldo baixo', 'Aviso na tela quando uma conta de anúncios fica abaixo do limite.'],
   ['ranking', 'Ranking e estrelas', 'Menu Ranking com as estrelas de cada pessoa.'],
   ['chat_midia', 'Fotos e vídeos no chat', 'Permite anexar fotos e vídeos no Chat da equipe.'],
-  ['lembrete_jeremias', 'Cobranças do Jeremias', 'Pergunta de hora em hora como estão as demandas (8h às 18h, seg. a sex.).']
+  ['lembrete_jeremias', 'Cobranças do Jeremias', 'Pergunta como estão as demandas às 9h e às 15h (seg. a sex.).']
 ];
 
 let tab = 'pessoas';
@@ -181,7 +181,7 @@ function tabRecursos() {
         <span class="sw"><input type="checkbox" data-f="${k}" ${draft.features[k] ? 'checked' : ''}><i aria-hidden="true"></i></span>
       </label>`).join('')}
       <div class="card cfg-feat rise">
-        <span class="info"><b>Cobranças do Jeremias</b><small>De hora em hora, das 8h às 18h, de segunda a sexta, para todo o time: pop-up com som no CRM e notificação no celular para quem ativar em Perfil.</small></span>
+        <span class="info"><b>Cobranças do Jeremias</b><small>Às 9h e às 15h, de segunda a sexta, para todo o time: pop-up com som no CRM e notificação no celular para quem ativar em Perfil.</small></span>
       </div>
     </div>
     ${saveBar()}`;

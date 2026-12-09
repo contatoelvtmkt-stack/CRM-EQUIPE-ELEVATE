@@ -54,7 +54,7 @@ export function kCard(t, i = 0) {
     ${t.stage === 'agendamento' ? `<span class="meta" style="margin-top:6px">${t.scheduled_at ? (pubTag(t) || `<span class="tag solid">${I.check} Agendado</span>`) : '<span class="tag late">Aguardando confirmação</span>'}</span>` : ''}
     ${t.stage === 'concluido' && t.publish_status === 'publicado' ? `<span class="meta" style="margin-top:6px">${pubTag(t)}</span>` : ''}
     ${t.stage === 'em_alteracao' && t.review_note ? `<p class="note">${esc(t.review_note)}</p>` : ''}
-    <span class="foot">${ownerFace(t, 22)}<span class="kc-who">${esc(firstName(p.name))}</span>${t.due_date ? `<span class="kc-due ${late ? 'late' : ''}" title="Prazo">${I.calendar}${fmtShort(t.due_date)}</span>` : ''}<span class="tag kc-ago" title="Nesta etapa há">${I.clock}${ago(t.stage_at)}</span></span>
+    <span class="foot">${ownerFace(t, 22)}<span class="kc-who">${esc(firstName(p.name))}</span>${t.due_date ? `<span class="kc-due ${late ? 'late' : ''}" title="Prazo">${I.calendar}${fmtShort(t.due_date)}</span>` : ''}<span class="tag kc-ago" title="Nesta etapa há">${I.clock}${ago(t.stage_at)}</span>${state.unread?.[t.root_id || t.id] ? `<span class="kc-unread" title="Mensagens não lidas na conversa">${I.chat}${state.unread[t.root_id || t.id]}</span>` : ''}</span>
   </button>`;
 }
 
@@ -151,7 +151,7 @@ async function approvalBlock(root, t) {
 // ---------------------------------------------------------------------
 // Detalhe da tarefa: status do dia + ações do fluxo + anexos
 // ---------------------------------------------------------------------
-export function taskSheet(t, onDone) {
+export function taskSheet(t, onDone, opts = {}) {
   const done = onDone || (() => state.render());
   const mine = t.assigned_to === state.me.id;
   const canEdit = isManager() || isReviewer() || mine;
@@ -257,9 +257,11 @@ export function taskSheet(t, onDone) {
       ${!rev || !['revisao_interna', 'revisao_cliente'].includes(t.stage) ? `<div class="ap-box"><p>${['a_fazer', 'em_producao', 'em_alteracao'].includes(t.stage) ? 'Quando a peça for enviada para a revisão interna, ela conta como finalizada e depois vai para o cliente aprovar.' : t.stage === 'agendamento' ? 'Aprovado pelo cliente. Agora é confirmar o agendamento na aba Detalhes.' : t.stage === 'concluido' ? 'Conteúdo aprovado e concluído.' : 'Acompanhe aqui as rodadas de aprovação.'}</p></div>` : ''}
       <div class="section-title"><h2>Rodadas de aprovação</h2></div>
       <div id="rounds"><p class="muted" style="font-size:13px">Carregando…</p></div>
+      <div class="section-title"><h2>Histórico de etapas</h2></div>
+      <div id="slog"><p class="muted" style="font-size:13px">Carregando…</p></div>
     </section>
 
-    <section class="ts-pane" data-pane="conversa" hidden>
+    <section class="ts-pane" data-pane="conversa" data-root="${rootId}" hidden>
       <div class="cmts" id="cmts"><p class="muted" style="font-size:13px">Carregando…</p></div>
       <span id="cm-n" hidden></span>
       <form class="cm-form" id="cm-f"><label class="sr" for="cm-t">Comentário</label>
@@ -278,8 +280,17 @@ export function taskSheet(t, onDone) {
       const b = e.target.closest('[data-tab-t]'); if (!b) return;
       root.querySelectorAll('.ts-tabs button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', String(x === b)); });
       root.querySelectorAll('.ts-pane').forEach((x) => { x.hidden = x.dataset.pane !== b.dataset.tabT; });
-      if (b.dataset.tabT === 'conversa') { const c = $('#cmts', root); c.scrollTop = c.scrollHeight; }
+      if (b.dataset.tabT === 'conversa') { const c = $('#cmts', root); c.scrollTop = c.scrollHeight; markRead(); }
     };
+    // mensagens não lidas da conversa
+    const markRead = () => {
+      $('#tn-conversa', root).textContent = ''; $('#tn-conversa', root).classList.remove('unread');
+      if (state.unread?.[rootId]) { state.unread[rootId] = 0; window.dispatchEvent(new CustomEvent('elvt:unread')); }
+      api.markCommentsRead?.(rootId).catch(() => {});
+    };
+    root.__markRead = markRead;
+    const un = state.unread?.[rootId] || 0;
+    if (un) { const tn = $('#tn-conversa', root); tn.textContent = un; tn.classList.add('unread'); }
     // atualiza a tarefa aberta sem fechá-la: refaz o conteúdo na mesma aba e atualiza a lista atrás
     const reopen = (nt) => {
       const tab = root.querySelector('[data-tab-t].on')?.dataset.tabT;
@@ -301,6 +312,7 @@ export function taskSheet(t, onDone) {
     if (st) st.onchange = async () => {
       const to = st.value;
       if (to === t.stage) return;
+      if (!(await confirmJump(t, to))) { st.value = t.stage; return; }
       st.disabled = true;
       let note = '';
       if (to === 'em_alteracao') {
@@ -316,6 +328,8 @@ export function taskSheet(t, onDone) {
     };
     checklistBlock(root, rootId);
     roundsBlock(root, rootId);
+    stageLogBlock(root, rootId);
+    if (opts.tab) root.querySelector(`[data-tab-t="${opts.tab}"]`)?.click();
     if ($('#appr', root)) approvalBlock(root, t);
     const unsubComments = commentsBlock(root, rootId);
     const fmt = $('#sc-fmt', root); let scFmt = fmtSel;
@@ -385,6 +399,7 @@ export function taskSheet(t, onDone) {
         }
         const note = a === 'alterar' ? $('#note', root).value.trim() : '';
         if (a === 'alterar' && !note) return ($('#fl-err', root).textContent = 'Descreva o ajuste.');
+        if (a === 'aprovar' && t.stage === 'revisao_cliente' && !confirm(`Confirmar que o CLIENTE APROVOU "${t.title}"?\n\nUse isto só se o cliente aprovou fora do link (WhatsApp, reunião...).`)) return;
         busy(b, async () => {
           try {
             await api.review(t.id, a, note);
@@ -448,6 +463,30 @@ function checklistBlock(root, rootId) {
   };
 }
 
+// Pular a aprovação do cliente só com confirmação (evita "aprovar sozinho" por engano)
+export function confirmJump(t, to) {
+  const after = ['agendamento', 'concluido'];
+  if (!after.includes(to) || after.includes(t.stage)) return Promise.resolve(true);
+  const msg = t.stage === 'revisao_cliente'
+    ? `Confirmar que o CLIENTE APROVOU "${t.title}"?\n\nA peça vai para ${STAGE[to]} sem passar pelo link de aprovação.`
+    : `"${t.title}" ainda não foi aprovada pelo cliente.\n\nMover mesmo assim para ${STAGE[to]}?`;
+  return Promise.resolve(confirm(msg));
+}
+
+// histórico de etapas: quem mudou, quando e por onde (equipe, link do cliente, virada do dia)
+const VIA = { cliente: 'pelo link do cliente', virada: 'na virada do dia', sistema: 'automático', equipe: '' };
+async function stageLogBlock(root, rootId) {
+  const box = $('#slog', root); if (!box) return;
+  try {
+    const list = api.stageLog ? await api.stageLog(rootId) : [];
+    const when = (iso) => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+    box.innerHTML = list.length ? `<ol class="slog">${list.slice().reverse().map((r) => `<li class="${r.via === 'cliente' ? 'cli' : ''}">
+      <b>${r.from_stage ? `${STAGE[r.from_stage] || r.from_stage} → ` : ''}${STAGE[r.to_stage] || r.to_stage}</b>
+      <small>${r.via === 'cliente' ? 'Cliente' : r.user_id ? esc(firstName(person(r.user_id).name)) : 'Sistema'}${VIA[r.via] ? ' · ' + VIA[r.via] : ''} · ${when(r.created_at)}</small></li>`).join('')}</ol>`
+      : '<p class="muted" style="font-size:13px;text-align:center;padding:12px">O histórico começa a ser registrado a partir desta atualização.</p>';
+  } catch { box.innerHTML = '<p class="muted" style="font-size:13px">Histórico indisponível (atualize o schema.sql).</p>'; }
+}
+
 // rodadas de aprovação (pedidos de alteração e aprovações, da equipe e do cliente)
 async function roundsBlock(root, rootId) {
   const box = $('#rounds', root);
@@ -465,11 +504,16 @@ async function roundsBlock(root, rootId) {
 // ---------------------------------------------------------------------
 function commentsBlock(root, rootId) {
   const box = $('#cmts', root);
+  let seen = 0, first = true;
   const draw = async () => {
     let list = [];
     try { list = await api.comments(rootId); } catch { /* */ }
     $('#cm-n', root).textContent = list.length ? String(list.length) : '';
-    const tn = $('#tn-conversa', root); if (tn) tn.textContent = list.length || '';
+    const tn = $('#tn-conversa', root);
+    const open = !$('[data-pane="conversa"]', root)?.hidden;
+    if (tn && open && first === false) root.__markRead?.();
+    else if (tn && !open && first === false && list.length > seen) { tn.textContent = (+tn.textContent || 0) + (list.length - seen); tn.classList.add('unread'); }
+    seen = list.length; first = false;
     box.innerHTML = list.length ? list.map((c) => {
       const mine = c.user_id && c.user_id === state.me.id;
       const p = c.user_id ? person(c.user_id) : null;

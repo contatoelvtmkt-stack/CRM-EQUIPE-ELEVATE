@@ -1728,3 +1728,29 @@ body.sheet-instant .sheet, body.sheet-instant .overlay { animation: none !import
 .gs-q { display: flex; gap: 6px; margin-left: auto; }
 .gs-q .tag { cursor: pointer; }
 @media (max-width: 560px) { .rk-give span { display: none; } .gs-q { margin-left: 0; width: 100%; } }
+
+/* kanban: barra de rolagem horizontal sempre visível, presa no rodapé da tela */
+.kanban { scrollbar-width: none; }
+.kanban::-webkit-scrollbar { display: none; }
+.kscroll { position: sticky; bottom: 0; z-index: 30; height: 18px; margin-top: -6px; padding: 5px 0; background: var(--s0); cursor: pointer; touch-action: none; }
+.kscroll::before { content: ''; position: absolute; left: 0; right: 0; top: 7px; height: 4px; background: var(--s3); }
+.kscroll > i { position: absolute; left: 0; top: 5px; height: 8px; background: linear-gradient(90deg, #e01010, var(--red)); box-shadow: 0 0 10px var(--red-glow); cursor: grab; }
+.kscroll:hover > i, .kscroll.on > i { background: var(--red-hi); }
+.kscroll.on > i { cursor: grabbing; }
+.kscroll[hidden] { display: none; }
+@media (hover: none) and (pointer: coarse) { .kscroll { display: none !important; } }
+
+/* conversa: mensagens não lidas */
+.ts-tabs .n.unread { background: var(--red); color: #fff; min-width: 18px; height: 18px; padding: 0 5px; display: inline-grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 700; border-radius: 9px; box-shadow: 0 0 10px var(--red-glow); animation: pulse-n 1.6s ease-in-out infinite; }
+@keyframes pulse-n { 50% { box-shadow: 0 0 0 4px rgba(204,0,0,.18), 0 0 10px var(--red-glow); } }
+.kcard .foot > span.kc-unread { flex: 0 0 auto; overflow: visible; }
+.kc-unread { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 2px 6px; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; border-radius: 9px; }
+.kc-unread svg { width: 12px; height: 12px; }
+
+/* histórico de etapas */
+.slog { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); display: grid; gap: 10px; }
+.slog li { position: relative; display: grid; gap: 2px; font-size: 13px; }
+.slog li::before { content: ''; position: absolute; left: -20px; top: 4px; width: 10px; height: 10px; background: var(--s3); border: 2px solid var(--line-hi); }
+.slog li.cli::before { background: var(--red); border-color: var(--red); }
+.slog small { color: var(--muted); }
+.ts-tabs .n.unread:empty { display: none; }

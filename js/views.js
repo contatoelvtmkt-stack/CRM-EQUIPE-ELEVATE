@@ -8,7 +8,7 @@ import {
   I, ROLES, STAGES, STAGE, WD, SWATCH, state, isManager, isReviewer, person, clientName, $, esc, firstName, initials,
   dObj, fmtShort, fmtDay, weekStart, sortTasks, summary, saudacao, face, toast, openSheet, countUp, busy, emptyBox, hhmm, ago, isLate
 , theme, feature, rich, fmtBar, PRIOS, clientColor, clientAvatar, ownerOf, ownerFace } from './ui.js';
-import { taskCard, kCard, taskSheet, newTaskSheet } from './tasks.js';
+import { taskCard, kCard, taskSheet, newTaskSheet, confirmJump } from './tasks.js';
 import { donut, weekBars } from './charts.js';
 import { datasEntre } from './datas.js';
 
@@ -71,13 +71,20 @@ export async function viewVisao() {
   const rev = isReviewer(), mgr = isManager();
   const dayStart = new Date(`${d}T00:00:00-03:00`).toISOString(), dayEnd = new Date(`${addDays(d, 1)}T00:00:00-03:00`).toISOString();
   const { google } = await import('./google.js');
-  const [week, evs, pipe, fbs, teamDay, gevs] = await Promise.all([
+  // Google Agenda não segura a tela: usa o que já tem guardado e atualiza quando chegar
+  const gc = google._cache.get(`${dayStart}|${dayEnd}`);
+  const gevs = gc?.v || [];
+  if (google.connected() && !(gc && Date.now() - gc.t < 60000)) {
+    google.events(dayStart, dayEnd).then((v) => {
+      if (state.tab === 'visao' && state.date === d && JSON.stringify(v) !== JSON.stringify(gevs) && !document.querySelector('#sheet-root .sheet')) viewVisao();
+    });
+  }
+  const [week, evs, pipe, fbs, teamDay] = await Promise.all([
     api.tasks({ from: ws, to: addDays(ws, 6), userId: state.me.id }),
     api.events(dayStart, dayEnd).catch(() => []),
     rev ? api.pipeline().catch(() => []) : Promise.resolve([]),
     rev ? api.feedbacks().catch(() => []) : Promise.resolve([]),
-    (rev || mgr) ? api.tasks({ date: d }).catch(() => []) : Promise.resolve([]),
-    google.events(dayStart, dayEnd)
+    (rev || mgr) ? api.tasks({ date: d }).catch(() => []) : Promise.resolve([])
   ]);
   const gLinked = new Set(evs.map((e) => e.google_event_id).filter(Boolean));
   const list = week.filter((t) => t.task_date === d).sort(sortTasks);
@@ -305,6 +312,7 @@ export async function viewFluxo() {
       <p class="drag-hint rise" style="--i:2"><span class="d-only">Arraste os cards entre as etapas para atualizar.</span><span class="m-only">Deslize para o lado para ver as etapas. Segure um card e arraste para mudar de etapa.</span></p>
       <div class="chips" id="chips"></div>
       <div class="kanban" id="kb"></div>
+      <div class="kscroll" id="ksb" aria-hidden="true"><i></i></div>
       <div class="klist" id="kl" hidden></div>
     </div>`;
   const kview = () => { try { return localStorage.getItem('elvt-kview') || 'quadro'; } catch { return 'quadro'; } };
@@ -350,8 +358,40 @@ export async function viewFluxo() {
       ${by[k].length ? by[k].map((t, i) => kCard(t, i)).join('') : `<p class="muted" style="font-size:13px;padding:14px 4px">${q || state.fluxoClient ? 'Nada encontrado.' : 'Nada nesta etapa.'}</p>`}
       ${k === 'a_fazer' ? `<button class="kadd" data-add>${I.plus} Nova tarefa</button>` : ''}
     </section>`).join('');
+    syncBar();
+  };
+  // barra de rolagem horizontal sempre visível (presa no rodapé da tela, desenhada pelo CRM)
+  const syncBar = () => {
+    const kb = $('#kb'), sb = $('#ksb'); if (!kb || !sb) return;
+    const over = kb.scrollWidth - kb.clientWidth;
+    sb.hidden = kb.hidden || over <= 2;
+    if (sb.hidden) return;
+    const tw = sb.clientWidth, w = Math.max(40, tw * kb.clientWidth / kb.scrollWidth);
+    const th = sb.firstElementChild;
+    th.style.width = w + 'px';
+    th.style.transform = `translateX(${(tw - w) * (kb.scrollLeft / over)}px)`;
   };
   draw();
+  fluxoDraw = draw;
+  if (api.unreadComments) api.unreadComments().then((u) => { state.unread = u; if (fluxoDraw === draw) draw(); }).catch(() => {});
+  if (!unreadHooked) { unreadHooked = true; window.addEventListener('elvt:unread', () => { if (state.tab === 'fluxo') fluxoDraw?.(); }); }
+  (() => {
+    const kb = $('#kb'), sb = $('#ksb');
+    kb.addEventListener('scroll', syncBar, { passive: true });
+    if (window.ResizeObserver) new ResizeObserver(syncBar).observe(kb);
+    // arrastar a barra ou clicar no trilho
+    sb.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const th = sb.firstElementChild, tr = sb.getBoundingClientRect(), r = th.getBoundingClientRect();
+      const ratio = (kb.scrollWidth - kb.clientWidth) / Math.max(1, tr.width - r.width);
+      if (e.target !== th) kb.scrollLeft += (e.clientX < r.left ? -1 : 1) * kb.clientWidth * 0.8;
+      const x0 = e.clientX, l0 = kb.scrollLeft;
+      sb.setPointerCapture(e.pointerId); sb.classList.add('on');
+      const mv = (ev) => { kb.scrollLeft = l0 + (ev.clientX - x0) * ratio; };
+      const up = () => { sb.classList.remove('on'); sb.removeEventListener('pointermove', mv); sb.removeEventListener('pointerup', up); sb.removeEventListener('pointercancel', up); };
+      sb.addEventListener('pointermove', mv); sb.addEventListener('pointerup', up); sb.addEventListener('pointercancel', up);
+    });
+  })();
   bindCommon();
   let tmr;
   $('#q').oninput = (e) => { clearTimeout(tmr); tmr = setTimeout(() => { state.fluxoQuery = e.target.value; draw(); }, 120); };
@@ -386,6 +426,7 @@ export async function viewFluxo() {
     }
     const prodStage = (k) => ['a_fazer', 'em_producao'].includes(k);
     if (target === 'em_alteracao') return askChange(t);
+    if (!(await confirmJump(t, target))) return;
     const prev = { stage: t.stage, stage_at: t.stage_at };
     Object.assign(t, { stage: target, stage_at: new Date().toISOString() });
     draw();
@@ -415,28 +456,30 @@ export async function viewFluxo() {
     };
   });
   // clicar no fundo do quadro, segurar e arrastar: movimenta a visão para os lados, para cima e para baixo (como no Trello)
-  (() => {
-    const kb = $('#kb'); let pan = null;
-    kb.addEventListener('pointerdown', (e) => {
-      if (e.pointerType !== 'mouse' || e.button !== 0) return;
-      if (e.target.closest('.kcard, button, a, input, select, textarea')) return;
-      const sc = document.scrollingElement;
-      pan = { x: e.clientX, y: e.clientY, left: kb.scrollLeft, top: sc.scrollTop, moved: false };
-      kb.classList.add('panning');
-    });
+  $('#kb').addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (e.target.closest('.kcard, button, a, input, select, textarea')) return;
+    const kb = e.currentTarget;
+    pan = { kb, x: e.clientX, y: e.clientY, left: kb.scrollLeft, top: document.scrollingElement.scrollTop, moved: false };
+    kb.classList.add('panning');
+  });
+  if (!panGlobals) {
+    panGlobals = true;
     window.addEventListener('pointermove', (e) => {
       if (!pan) return;
       const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
       if (!pan.moved && Math.hypot(dx, dy) < 4) return;
       pan.moved = true; e.preventDefault();
-      kb.scrollLeft = pan.left - dx;
+      pan.kb.scrollLeft = pan.left - dx;
       document.scrollingElement.scrollTop = pan.top - dy;
     });
-    const stop = () => { if (pan) { kb.classList.remove('panning'); pan = null; } };
+    const stop = () => { if (pan) { pan.kb.classList.remove('panning'); pan = null; } };
     window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
-  })();
+  }
   enableDrag($('.page', view()), (id, target, orderIds) => moveTo(items.find((t) => t.id === id), target, orderIds));
 }
+
+let pan = null, panGlobals = false, fluxoDraw = null, unreadHooked = false;
 
 // etapas minimizadas do kanban (ficam salvas no navegador)
 function minCols() { try { return new Set(JSON.parse(localStorage.getItem('elvt-kmin') || '[]')); } catch { return new Set(); } }
@@ -452,7 +495,7 @@ let dropCb = null;
 const targetAt = (x, y) => document.elementFromPoint(x, y)?.closest('.kcol[data-k], .chips [data-k]');
 const start = () => {
   const r = s.card.getBoundingClientRect();
-  s.dragging = true; s.dx = s.x - r.left; s.dy = s.y - r.top;
+  s.dragging = true; s.t0 = Date.now(); s.dx = s.x - r.left; s.dy = s.y - r.top;
   s.ghost = s.card.cloneNode(true);
   s.ghost.className += ' drag-ghost'; s.ghost.style.width = r.width + 'px';
   document.body.appendChild(s.ghost);
@@ -480,6 +523,7 @@ const place = (x, y) => {
 };
 const end = (drop) => {
   if (!s) return;
+  if (s.dragging && s.touch && Date.now() - s.t0 < 250) drop = false; // soltou logo depois de pegar: não move
   clearTimeout(s.timer);
   if (s.dragging) {
     const k = s.over?.dataset.k; const id = s.card.dataset.id;
@@ -504,7 +548,7 @@ function enableDrag(root, onDrop) {
   root.addEventListener('pointerdown', (e) => {
     const card = e.target.closest('.kcard'); if (!card || e.button > 0) return;
     s = { card, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse' };
-    if (s.touch) s.timer = setTimeout(() => s && start(), 300);
+    if (s.touch) s.timer = setTimeout(() => s && start(), 500);
   });
   root.addEventListener('touchmove', (e) => { if (s?.dragging) e.preventDefault(); }, { passive: false });
   root.addEventListener('contextmenu', (e) => { if (e.target.closest('.kcard')) e.preventDefault(); });

@@ -353,6 +353,10 @@ begin
                         when 'revisao_cliente' then 'agendamento'
                         when 'agendamento'     then 'concluido' else null end;
     if nxt is null then raise exception 'Esta etapa não pode ser aprovada'; end if;
+    -- trava contra clique duplo: a peça acabou de ir para o cliente e não pode ser aprovada em seguida
+    if t.stage = 'revisao_cliente' and t.stage_at > now() - interval '20 seconds' then
+      raise exception 'Esta peça acabou de ser enviada ao cliente. Atualize a tela antes de aprovar de novo.';
+    end if;
   elsif p_action = 'mover' then
     -- pode mover para qualquer etapa
     if p_stage not in ('a_fazer','em_producao','em_alteracao','revisao_interna','revisao_cliente','agendamento','concluido') then
@@ -459,11 +463,20 @@ create or replace view public.pipeline with (security_invoker = true) as
   select distinct on (root_id) * from public.tasks order by root_id, created_at desc;
 
 -- ---------- Virada de dia: estrelas + tarefas que passam para hoje ------
+-- roda uma vez por dia (o primeiro login do dia faz a virada; os outros só conferem e saem na hora)
+create table if not exists public.rollover_log (day date primary key, ran_at timestamptz not null default now());
+alter table public.rollover_log enable row level security;
+create index if not exists tasks_stage_at on public.tasks (stage_at desc);
+
 create or replace function public.daily_rollover() returns void
 language plpgsql security definer set search_path = public as $$
 declare t date := public.today_br();
 begin
+  if exists (select 1 from public.rollover_log where day = t) then return; end if;
+  insert into public.rollover_log (day) values (t) on conflict (day) do nothing;
+  if not found then return; end if;
   perform set_config('app.bypass', 'on', true);
+  perform set_config('app.via', 'virada', true);
   -- 1) tarefas de dias anteriores que ficaram sem marcar viram "não realizada"
   update public.tasks
      set status = 'nao_realizada',
@@ -972,6 +985,7 @@ begin
   values (l.root_id, null, coalesce((select c.name from public.clients c where c.id = t.client_id), 'Cliente'),
           case when p_decision = 'aprovado' then 'Aprovou o conteúdo pelo link de aprovação.' else trim(p_note) end,
           true, case when p_decision = 'aprovado' then 'aprovacao' else 'alteracao' end);
+  perform set_config('app.via', 'cliente', true);
   if p_decision = 'aprovado' then
     update public.tasks set stage = 'agendamento', stage_at = now() where id = t.id;
   else
@@ -1214,28 +1228,28 @@ alter table public.ai_messages      enable row level security;
 
 drop policy if exists "perfis visiveis" on public.profiles;
 create policy "perfis visiveis" on public.profiles for select to authenticated
-  using (id = auth.uid() or public.is_member());
+  using (id = (select auth.uid()) or (select public.is_member()));
 drop policy if exists "editar perfil" on public.profiles;
 create policy "editar perfil" on public.profiles for update to authenticated
-  using (id = auth.uid() or public.is_manager())
-  with check (id = auth.uid() or public.is_manager());
+  using (id = (select auth.uid()) or (select public.is_manager()))
+  with check (id = (select auth.uid()) or (select public.is_manager()));
 
 drop policy if exists "ver tarefas" on public.tasks;
 create policy "ver tarefas" on public.tasks for select to authenticated
-  using (public.is_reviewer() or (public.is_member() and assigned_to = auth.uid()));
+  using ((select public.is_reviewer()) or ((select public.is_member()) and assigned_to = (select auth.uid())));
 drop policy if exists "criar tarefas" on public.tasks;
 create policy "criar tarefas" on public.tasks for insert to authenticated
-  with check (public.is_manager() or (public.is_member() and assigned_to = auth.uid()));
+  with check ((select public.is_manager()) or ((select public.is_member()) and assigned_to = (select auth.uid())));
 drop policy if exists "atualizar tarefas" on public.tasks;
 create policy "atualizar tarefas" on public.tasks for update to authenticated
-  using (public.is_manager() or public.is_reviewer() or assigned_to = auth.uid())
-  with check (public.is_manager() or public.is_reviewer() or assigned_to = auth.uid());
+  using ((select public.is_manager()) or (select public.is_reviewer()) or assigned_to = (select auth.uid()))
+  with check ((select public.is_manager()) or (select public.is_reviewer()) or assigned_to = (select auth.uid()));
 drop policy if exists "apagar tarefas" on public.tasks;
 create policy "apagar tarefas" on public.tasks for delete to authenticated
-  using (public.is_manager() or created_by = auth.uid());
+  using ((select public.is_manager()) or created_by = (select auth.uid()));
 
 drop policy if exists "ver estrelas" on public.star_days;
-create policy "ver estrelas" on public.star_days for select to authenticated using (public.is_member());
+create policy "ver estrelas" on public.star_days for select to authenticated using ((select public.is_member()));
 
 alter table public.client_plans       enable row level security;
 alter table public.finance_entries    enable row level security;
@@ -1243,151 +1257,151 @@ alter table public.goals              enable row level security;
 alter table public.ad_balances        enable row level security;
 alter table public.ad_balance_history enable row level security;
 drop policy if exists "planos: admin" on public.client_plans;
-create policy "planos: admin" on public.client_plans for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "planos: admin" on public.client_plans for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
 drop policy if exists "financeiro: admin" on public.finance_entries;
-create policy "financeiro: admin" on public.finance_entries for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "financeiro: admin" on public.finance_entries for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
 drop policy if exists "metas: admin" on public.goals;
-create policy "metas: admin" on public.goals for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "metas: admin" on public.goals for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
 drop policy if exists "saldos: tráfego" on public.ad_balances;
-create policy "saldos: tráfego" on public.ad_balances for select to authenticated using (public.is_ads_team());
+create policy "saldos: tráfego" on public.ad_balances for select to authenticated using ((select public.is_ads_team()));
 drop policy if exists "saldos historico: tráfego" on public.ad_balance_history;
-create policy "saldos historico: tráfego" on public.ad_balance_history for select to authenticated using (public.is_ads_team());
+create policy "saldos historico: tráfego" on public.ad_balance_history for select to authenticated using ((select public.is_ads_team()));
 
 alter table public.task_comments enable row level security;
 drop policy if exists "ver comentarios" on public.task_comments;
 create policy "ver comentarios" on public.task_comments for select to authenticated
-  using (public.is_reviewer() or exists (select 1 from public.tasks t where t.root_id = task_comments.root_id and t.assigned_to = auth.uid()));
+  using ((select public.is_reviewer()) or exists (select 1 from public.tasks t where t.root_id = task_comments.root_id and t.assigned_to = (select auth.uid())));
 drop policy if exists "comentar" on public.task_comments;
 create policy "comentar" on public.task_comments for insert to authenticated
-  with check (user_id = auth.uid() and not from_client and kind = 'comentario'
-              and (public.is_reviewer() or exists (select 1 from public.tasks t where t.root_id = task_comments.root_id and t.assigned_to = auth.uid())));
+  with check (user_id = (select auth.uid()) and not from_client and kind = 'comentario'
+              and ((select public.is_reviewer()) or exists (select 1 from public.tasks t where t.root_id = task_comments.root_id and t.assigned_to = (select auth.uid()))));
 drop policy if exists "apagar comentario" on public.task_comments;
 create policy "apagar comentario" on public.task_comments for delete to authenticated
-  using (user_id = auth.uid() or public.is_manager());
+  using (user_id = (select auth.uid()) or (select public.is_manager()));
 
 alter table public.report_links    enable row level security;
 alter table public.report_feedback enable row level security;
 drop policy if exists "ver links de relatorio" on public.report_links;
-create policy "ver links de relatorio" on public.report_links for select to authenticated using (public.is_reviewer() or public.can_reports());
+create policy "ver links de relatorio" on public.report_links for select to authenticated using ((select public.is_reviewer()) or (select public.can_reports()));
 drop policy if exists "ver avaliacoes" on public.report_feedback;
-create policy "ver avaliacoes" on public.report_feedback for select to authenticated using (public.is_reviewer() or public.can_reports());
+create policy "ver avaliacoes" on public.report_feedback for select to authenticated using ((select public.is_reviewer()) or (select public.can_reports()));
 drop policy if exists "apagar avaliacoes" on public.report_feedback;
-create policy "apagar avaliacoes" on public.report_feedback for delete to authenticated using (public.is_manager());
+create policy "apagar avaliacoes" on public.report_feedback for delete to authenticated using ((select public.is_manager()));
 
 alter table public.reports enable row level security;
 drop policy if exists "ver relatorios" on public.reports;
-create policy "ver relatorios" on public.reports for select to authenticated using (public.is_reviewer() or public.can_reports());
+create policy "ver relatorios" on public.reports for select to authenticated using ((select public.is_reviewer()) or (select public.can_reports()));
 drop policy if exists "apagar relatorios" on public.reports;
-create policy "apagar relatorios" on public.reports for delete to authenticated using (public.is_manager());
+create policy "apagar relatorios" on public.reports for delete to authenticated using ((select public.is_manager()));
 
 alter table public.approval_links enable row level security;
 drop policy if exists "ver links" on public.approval_links;
-create policy "ver links" on public.approval_links for select to authenticated using (public.is_reviewer());
+create policy "ver links" on public.approval_links for select to authenticated using ((select public.is_reviewer()));
 
 drop policy if exists "ver clientes" on public.clients;
-create policy "ver clientes" on public.clients for select to authenticated using (public.is_member());
+create policy "ver clientes" on public.clients for select to authenticated using ((select public.is_member()));
 drop policy if exists "gerir clientes" on public.clients;
 drop policy if exists "criar clientes" on public.clients;
-create policy "criar clientes" on public.clients for insert to authenticated with check (public.is_member());
+create policy "criar clientes" on public.clients for insert to authenticated with check ((select public.is_member()));
 drop policy if exists "editar clientes" on public.clients;
 create policy "editar clientes" on public.clients for update to authenticated
-  using (public.is_manager()) with check (public.is_manager());
+  using ((select public.is_manager())) with check ((select public.is_manager()));
 
 -- anexos: quem vê a peça vê os anexos
 -- onboarding: modelos e formulários para a equipe de produção/gestão; checklists para gestão
 drop policy if exists "onb modelos: ver" on public.onboarding_templates;
-create policy "onb modelos: ver" on public.onboarding_templates for select to authenticated using (public.is_member());
+create policy "onb modelos: ver" on public.onboarding_templates for select to authenticated using ((select public.is_member()));
 drop policy if exists "onb modelos: gerir" on public.onboarding_templates;
-create policy "onb modelos: gerir" on public.onboarding_templates for all to authenticated using (public.is_reviewer()) with check (public.is_reviewer());
+create policy "onb modelos: gerir" on public.onboarding_templates for all to authenticated using ((select public.is_reviewer())) with check ((select public.is_reviewer()));
 drop policy if exists "onb forms: ver" on public.onboarding_forms;
-create policy "onb forms: ver" on public.onboarding_forms for select to authenticated using (public.is_reviewer());
+create policy "onb forms: ver" on public.onboarding_forms for select to authenticated using ((select public.is_reviewer()));
 drop policy if exists "onb forms: apagar" on public.onboarding_forms;
-create policy "onb forms: apagar" on public.onboarding_forms for delete to authenticated using (public.is_manager());
+create policy "onb forms: apagar" on public.onboarding_forms for delete to authenticated using ((select public.is_manager()));
 drop policy if exists "onb forms: editar" on public.onboarding_forms;
-create policy "onb forms: editar" on public.onboarding_forms for update to authenticated using (public.is_reviewer()) with check (public.is_reviewer());
+create policy "onb forms: editar" on public.onboarding_forms for update to authenticated using ((select public.is_reviewer())) with check ((select public.is_reviewer()));
 drop policy if exists "onb checklist: ver" on public.onboarding_checklists;
 create policy "onb checklist: ver" on public.onboarding_checklists for select to authenticated
-  using (public.is_reviewer() or profile_id = auth.uid());
+  using ((select public.is_reviewer()) or profile_id = (select auth.uid()));
 drop policy if exists "onb checklist: gerir" on public.onboarding_checklists;
 create policy "onb checklist: gerir" on public.onboarding_checklists for all to authenticated
-  using (public.is_manager() or (kind = 'cliente' and public.is_reviewer()) or profile_id = auth.uid())
-  with check (public.is_manager() or (kind = 'cliente' and public.is_reviewer()) or profile_id = auth.uid());
+  using ((select public.is_manager()) or (kind = 'cliente' and (select public.is_reviewer())) or profile_id = (select auth.uid()))
+  with check ((select public.is_manager()) or (kind = 'cliente' and (select public.is_reviewer())) or profile_id = (select auth.uid()));
 -- automações: produção/aprovação cria e acompanha; o robô (função ig-webhook) grava conversas e eventos
 drop policy if exists "auto: ver" on public.automations;
-create policy "auto: ver" on public.automations for select to authenticated using (public.is_reviewer());
+create policy "auto: ver" on public.automations for select to authenticated using ((select public.is_reviewer()));
 drop policy if exists "auto: gerir" on public.automations;
-create policy "auto: gerir" on public.automations for all to authenticated using (public.is_reviewer()) with check (public.is_reviewer());
+create policy "auto: gerir" on public.automations for all to authenticated using ((select public.is_reviewer())) with check ((select public.is_reviewer()));
 drop policy if exists "auto runs: ver" on public.automation_runs;
-create policy "auto runs: ver" on public.automation_runs for select to authenticated using (public.is_reviewer());
+create policy "auto runs: ver" on public.automation_runs for select to authenticated using ((select public.is_reviewer()));
 drop policy if exists "auto runs: marcar venda" on public.automation_runs;
-create policy "auto runs: marcar venda" on public.automation_runs for update to authenticated using (public.is_reviewer()) with check (public.is_reviewer());
+create policy "auto runs: marcar venda" on public.automation_runs for update to authenticated using ((select public.is_reviewer())) with check ((select public.is_reviewer()));
 drop policy if exists "auto eventos: ver" on public.automation_events;
-create policy "auto eventos: ver" on public.automation_events for select to authenticated using (public.is_reviewer());
+create policy "auto eventos: ver" on public.automation_events for select to authenticated using ((select public.is_reviewer()));
 drop policy if exists "auto eventos: venda" on public.automation_events;
-create policy "auto eventos: venda" on public.automation_events for insert to authenticated with check (public.is_reviewer() and kind = 'venda');
+create policy "auto eventos: venda" on public.automation_events for insert to authenticated with check ((select public.is_reviewer()) and kind = 'venda');
 -- checklist: quem vê a peça vê e marca o checklist
 drop policy if exists "checklist: ver" on public.task_checklist;
 create policy "checklist: ver" on public.task_checklist for select to authenticated
-  using (public.is_reviewer() or exists (select 1 from public.tasks t where t.root_id = task_checklist.root_id and t.assigned_to = auth.uid()));
+  using ((select public.is_reviewer()) or exists (select 1 from public.tasks t where t.root_id = task_checklist.root_id and t.assigned_to = (select auth.uid())));
 drop policy if exists "checklist: criar" on public.task_checklist;
 create policy "checklist: criar" on public.task_checklist for insert to authenticated
-  with check (public.is_reviewer() or exists (select 1 from public.tasks t where t.root_id = task_checklist.root_id and t.assigned_to = auth.uid()));
+  with check ((select public.is_reviewer()) or exists (select 1 from public.tasks t where t.root_id = task_checklist.root_id and t.assigned_to = (select auth.uid())));
 drop policy if exists "checklist: marcar" on public.task_checklist;
 create policy "checklist: marcar" on public.task_checklist for update to authenticated
-  using (public.is_reviewer() or exists (select 1 from public.tasks t where t.root_id = task_checklist.root_id and t.assigned_to = auth.uid()));
+  using ((select public.is_reviewer()) or exists (select 1 from public.tasks t where t.root_id = task_checklist.root_id and t.assigned_to = (select auth.uid())));
 drop policy if exists "checklist: apagar" on public.task_checklist;
 create policy "checklist: apagar" on public.task_checklist for delete to authenticated
-  using (public.is_reviewer() or created_by = auth.uid());
+  using ((select public.is_reviewer()) or created_by = (select auth.uid()));
 drop policy if exists "ver anexos" on public.task_attachments;
 create policy "ver anexos" on public.task_attachments for select to authenticated
-  using (public.is_reviewer() or exists (select 1 from public.tasks t where t.root_id = task_attachments.root_id and t.assigned_to = auth.uid()));
+  using ((select public.is_reviewer()) or exists (select 1 from public.tasks t where t.root_id = task_attachments.root_id and t.assigned_to = (select auth.uid())));
 drop policy if exists "criar anexos" on public.task_attachments;
 create policy "criar anexos" on public.task_attachments for insert to authenticated
-  with check (public.is_reviewer() or exists (select 1 from public.tasks t where t.root_id = task_attachments.root_id and t.assigned_to = auth.uid()));
+  with check ((select public.is_reviewer()) or exists (select 1 from public.tasks t where t.root_id = task_attachments.root_id and t.assigned_to = (select auth.uid())));
 drop policy if exists "apagar anexos" on public.task_attachments;
 create policy "apagar anexos" on public.task_attachments for delete to authenticated
-  using (public.is_manager() or created_by = auth.uid());
+  using ((select public.is_manager()) or created_by = (select auth.uid()));
 
 drop policy if exists "responder jeremias" on public.pulses;
 create policy "responder jeremias" on public.pulses for insert to authenticated
-  with check (public.is_member() and user_id = auth.uid());
+  with check ((select public.is_member()) and user_id = (select auth.uid()));
 drop policy if exists "ver energia" on public.pulses;
 create policy "ver energia" on public.pulses for select to authenticated
-  using (public.is_manager() or user_id = auth.uid());
+  using ((select public.is_manager()) or user_id = (select auth.uid()));
 
 -- agenda: o time vê os compromissos da agência; os privados só quem criou e os convidados
 drop policy if exists "agenda: ver" on public.events;
 create policy "agenda: ver" on public.events for select to authenticated
-  using (public.is_member() and (not private or created_by = auth.uid() or auth.uid() = any(attendees) or public.is_admin()));
+  using ((select public.is_member()) and (not private or created_by = (select auth.uid()) or (select auth.uid()) = any(attendees) or (select public.is_admin())));
 drop policy if exists "agenda: criar" on public.events;
 create policy "agenda: criar" on public.events for insert to authenticated
-  with check (public.is_member() and created_by = auth.uid());
+  with check ((select public.is_member()) and created_by = (select auth.uid()));
 drop policy if exists "agenda: editar" on public.events;
 create policy "agenda: editar" on public.events for update to authenticated
-  using (created_by = auth.uid() or public.is_manager()) with check (public.is_member());
+  using (created_by = (select auth.uid()) or (select public.is_manager())) with check ((select public.is_member()));
 drop policy if exists "agenda: apagar" on public.events;
 create policy "agenda: apagar" on public.events for delete to authenticated
-  using (created_by = auth.uid() or public.is_manager());
+  using (created_by = (select auth.uid()) or (select public.is_manager()));
 -- conversas com a IA: cada pessoa só vê e apaga as suas (quem grava as respostas é a função jeremias-ia)
 drop policy if exists "ia: minhas conversas" on public.ai_chats;
-create policy "ia: minhas conversas" on public.ai_chats for select to authenticated using (user_id = auth.uid());
+create policy "ia: minhas conversas" on public.ai_chats for select to authenticated using (user_id = (select auth.uid()));
 drop policy if exists "ia: apagar conversa" on public.ai_chats;
-create policy "ia: apagar conversa" on public.ai_chats for delete to authenticated using (user_id = auth.uid());
+create policy "ia: apagar conversa" on public.ai_chats for delete to authenticated using (user_id = (select auth.uid()));
 drop policy if exists "ia: renomear conversa" on public.ai_chats;
-create policy "ia: renomear conversa" on public.ai_chats for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "ia: renomear conversa" on public.ai_chats for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 drop policy if exists "ia: minhas mensagens" on public.ai_messages;
 create policy "ia: minhas mensagens" on public.ai_messages for select to authenticated
-  using (exists (select 1 from public.ai_chats c where c.id = chat_id and c.user_id = auth.uid()));
+  using (exists (select 1 from public.ai_chats c where c.id = chat_id and c.user_id = (select auth.uid())));
 drop policy if exists "ler configuracoes" on public.app_settings;
-create policy "ler configuracoes" on public.app_settings for select to authenticated using (public.is_member());
+create policy "ler configuracoes" on public.app_settings for select to authenticated using ((select public.is_member()));
 drop policy if exists "ler chat" on public.messages;
-create policy "ler chat" on public.messages for select to authenticated using (public.is_member());
+create policy "ler chat" on public.messages for select to authenticated using ((select public.is_member()));
 drop policy if exists "escrever chat" on public.messages;
 create policy "escrever chat" on public.messages for insert to authenticated
-  with check (public.is_member() and user_id = auth.uid());
+  with check ((select public.is_member()) and user_id = (select auth.uid()));
 drop policy if exists "apagar chat" on public.messages;
 create policy "apagar chat" on public.messages for delete to authenticated
-  using (user_id = auth.uid() or public.is_manager());
+  using (user_id = (select auth.uid()) or (select public.is_manager()));
 
 -- ---------- Permissões das tabelas ---------------------------------------
 grant usage on schema public to authenticated;
@@ -1460,16 +1474,16 @@ begin
 
     drop policy if exists "fotos: enviar a propria" on storage.objects;
     create policy "fotos: enviar a propria" on storage.objects for insert to authenticated
-      with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+      with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
     drop policy if exists "fotos: trocar a propria" on storage.objects;
     create policy "fotos: trocar a propria" on storage.objects for update to authenticated
-      using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+      using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
     drop policy if exists "fotos: ver" on storage.objects;
     create policy "fotos: ver" on storage.objects for select to authenticated
       using (bucket_id = 'avatars');
     drop policy if exists "anexos: equipe envia" on storage.objects;
     create policy "anexos: equipe envia" on storage.objects for insert to authenticated
-      with check (bucket_id = 'anexos' and public.is_member());
+      with check (bucket_id = 'anexos' and (select public.is_member()));
     drop policy if exists "anexos: cliente envia" on storage.objects;
     create policy "anexos: cliente envia" on storage.objects for insert to anon
       with check (bucket_id = 'anexos' and (storage.foldername(name))[1] = 'cliente'
@@ -1480,7 +1494,7 @@ begin
                   and public.onboarding_token_ok((storage.foldername(name))[2]));
     drop policy if exists "anexos: equipe abre" on storage.objects;
     create policy "anexos: equipe abre" on storage.objects for select to authenticated
-      using (bucket_id = 'anexos' and public.is_member());
+      using (bucket_id = 'anexos' and (select public.is_member()));
   end if;
 end $$;
 
@@ -1608,7 +1622,7 @@ create table if not exists public.push_subscriptions (
 alter table public.push_subscriptions enable row level security;
 drop policy if exists "push: o próprio aparelho" on public.push_subscriptions;
 create policy "push: o próprio aparelho" on public.push_subscriptions for all to authenticated
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
 
 create table if not exists public.push_keys (
@@ -1710,9 +1724,9 @@ create table if not exists public.task_notifications (
 create index if not exists task_notifications_user on public.task_notifications (user_id, created_at desc);
 alter table public.task_notifications enable row level security;
 drop policy if exists tn_select on public.task_notifications;
-create policy tn_select on public.task_notifications for select to authenticated using (user_id = auth.uid());
+create policy tn_select on public.task_notifications for select to authenticated using (user_id = (select auth.uid()));
 drop policy if exists tn_update on public.task_notifications;
-create policy tn_update on public.task_notifications for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy tn_update on public.task_notifications for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 grant select, update on public.task_notifications to authenticated;
 
 -- quem está na equipe de revisão (social media, gestão e admin, ou o que estiver nas Configurações)
@@ -1809,7 +1823,7 @@ create table if not exists public.star_awards (
 create index if not exists star_awards_user on public.star_awards (user_id, created_at desc);
 alter table public.star_awards enable row level security;
 drop policy if exists sa_select on public.star_awards;
-create policy sa_select on public.star_awards for select to authenticated using (public.is_member());
+create policy sa_select on public.star_awards for select to authenticated using ((select public.is_member()));
 grant select on public.star_awards to authenticated;
 
 -- as estrelas que já existiam (dias perfeitos) entram no histórico uma vez só, na data em que foram ganhas
@@ -1870,3 +1884,126 @@ grant execute on function public.send_to_review(uuid) to authenticated;
 
 -- tarefas que ainda estavam "a marcar" passam a seguir a etapa
 update public.tasks set stage = stage where status in ('pendente','em_alteracao');
+
+
+-- ---------- Histórico de etapas: quem moveu, quando e por onde ----------
+create table if not exists public.task_stage_log (
+  id         bigint generated always as identity primary key,
+  task_id    uuid references public.tasks(id) on delete cascade,
+  root_id    uuid not null,
+  from_stage text,
+  to_stage   text not null,
+  user_id    uuid references public.profiles(id) on delete set null,
+  via        text not null default 'equipe',
+  created_at timestamptz not null default now()
+);
+create index if not exists task_stage_log_root on public.task_stage_log (root_id, created_at);
+alter table public.task_stage_log enable row level security;
+drop policy if exists "ver historico de etapas" on public.task_stage_log;
+create policy "ver historico de etapas" on public.task_stage_log for select to authenticated
+  using ((select public.is_reviewer()) or exists (select 1 from public.tasks t where t.root_id = task_stage_log.root_id and t.assigned_to = (select auth.uid())));
+grant select on public.task_stage_log to authenticated;
+
+create or replace function public.task_stage_audit() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare prev text; v text := nullif(current_setting('app.via', true), '');
+begin
+  if tg_op = 'UPDATE' then
+    if old.stage is not distinct from new.stage then return null; end if;
+    prev := old.stage;
+  else
+    if new.carried_from is not null then return null; end if; -- cópia da virada do dia
+    select stage into prev from public.tasks
+     where root_id = new.root_id and id <> new.id order by created_at desc limit 1;
+    if prev is not distinct from new.stage then return null; end if;
+  end if;
+  insert into public.task_stage_log (task_id, root_id, from_stage, to_stage, user_id, via)
+  values (new.id, coalesce(new.root_id, new.id), prev, new.stage, auth.uid(),
+          coalesce(v, case when auth.uid() is null then 'sistema' else 'equipe' end));
+  return null;
+end $$;
+drop trigger if exists task_stage_audit on public.tasks;
+create trigger task_stage_audit after insert or update on public.tasks
+  for each row execute function public.task_stage_audit();
+
+-- ---------- Conversa da tarefa: aviso de mensagem nova + mensagens não lidas ----------
+create table if not exists public.task_comment_reads (
+  user_id  uuid not null references public.profiles(id) on delete cascade,
+  root_id  uuid not null,
+  read_at  timestamptz not null default now(),
+  primary key (user_id, root_id)
+);
+alter table public.task_comment_reads enable row level security;
+drop policy if exists "leituras: minhas" on public.task_comment_reads;
+create policy "leituras: minhas" on public.task_comment_reads for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+grant select, insert, update on public.task_comment_reads to authenticated;
+
+-- marcar a conversa da peça como lida
+create or replace function public.mark_comments_read(p_root uuid) returns void
+language sql security definer set search_path = public as $$
+  insert into public.task_comment_reads (user_id, root_id, read_at) values (auth.uid(), p_root, now())
+  on conflict (user_id, root_id) do update set read_at = now();
+  update public.task_notifications set read_at = now()
+   where user_id = auth.uid() and root_id = p_root and stage = 'conversa' and read_at is null;
+$$;
+
+-- mensagens não lidas por peça (últimos 30 dias), só das peças que a pessoa vê
+create or replace function public.unread_comments() returns table (root_id uuid, n int)
+language sql stable security definer set search_path = public as $$
+  select c.root_id, count(*)::int
+    from public.task_comments c
+    left join public.task_comment_reads r on r.user_id = auth.uid() and r.root_id = c.root_id
+   where c.created_at > greatest(coalesce(r.read_at, '-infinity'), now() - interval '30 days')
+     and c.user_id is distinct from auth.uid()
+     and (public.is_reviewer() or exists (select 1 from public.tasks t where t.root_id = c.root_id and t.assigned_to = auth.uid()))
+   group by c.root_id
+$$;
+grant execute on function public.mark_comments_read(uuid), public.unread_comments() to authenticated;
+
+create or replace function public.task_comment_notify() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  t public.tasks := public.latest_task(new.root_id);
+  who text := case when new.from_client then coalesce(nullif(new.author_name, ''), 'Cliente') || ' (cliente)'
+                   else coalesce((select split_part(name, ' ', 1) from public.profiles where id = new.user_id), nullif(new.author_name, ''), 'Alguém') end;
+  n int := 0;
+begin
+  if t.id is null then return null; end if;
+  -- quem fala na conversa já está lendo: conta como lida para o autor
+  if new.user_id is not null then
+    insert into public.task_comment_reads (user_id, root_id, read_at) values (new.user_id, new.root_id, now())
+    on conflict (user_id, root_id) do update set read_at = now();
+  end if;
+  -- aprovação e pedido de alteração já avisam pela mudança de etapa
+  if new.kind <> 'comentario' then return null; end if;
+  insert into public.task_notifications (user_id, task_id, root_id, stage, title, body, dedup)
+  select u, t.id, new.root_id, 'conversa',
+         '💬 ' || who || ' na conversa',
+         t.title || E'\n' || left(regexp_replace(new.body, '\s+', ' ', 'g'), 160),
+         'cm:' || new.id || ':' || u
+    from (
+      select a.assigned_to as u from public.tasks a where a.root_id = new.root_id   -- quem produz (todas as cópias)
+      union select t.created_by
+      union select t.reviewer_id
+      union select c.user_id from public.task_comments c where c.root_id = new.root_id and c.id <> new.id  -- quem já conversou
+      union select r from public.reviewer_ids() r where t.reviewer_id is null and new.from_client      -- cliente falou e ninguém assumiu
+    ) x
+   where u is not null and u is distinct from new.user_id
+     and exists (select 1 from public.profiles p where p.id = u and p.active and p.removed_at is null)
+  on conflict (dedup) do nothing;
+  get diagnostics n = row_count;
+  if n > 0 then
+    begin
+      perform net.http_post(
+        url := 'https://yzpxyiisadexrwplcljp.supabase.co/functions/v1/jeremias-push',
+        headers := '{"Content-Type": "application/json"}'::jsonb,
+        body := '{"tasks": true}'::jsonb);
+    exception when others then null;
+    end;
+  end if;
+  return null;
+end $$;
+drop trigger if exists task_comment_notify on public.task_comments;
+create trigger task_comment_notify after insert on public.task_comments
+  for each row execute function public.task_comment_notify();

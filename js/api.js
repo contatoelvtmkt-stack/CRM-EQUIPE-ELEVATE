@@ -180,6 +180,9 @@ function supabaseApi() {
       return () => sb.removeChannel(ch);
     },
     async taskById(id) { return ok(await sb.from('tasks').select('*').eq('id', id).maybeSingle()); },
+    async stageLog(rootId) { return ok(await sb.from('task_stage_log').select('*').eq('root_id', rootId).order('created_at')); },
+    async unreadComments() { const r = ok(await sb.rpc('unread_comments')) || []; return Object.fromEntries(r.map((x) => [x.root_id, x.n])); },
+    async markCommentsRead(rootId) { ok(await sb.rpc('mark_comments_read', { p_root: rootId })); },
     async review(id, action, note = '', stage = null) { ok(await sb.rpc('review_task', { p_id: id, p_action: action, p_note: note, p_stage: stage })); },
     async startTask(id, start = true) { ok(await sb.rpc('start_task', { p_id: id, p_start: start })); },
     async updateProfile(id, patch) { return ok(await sb.from('profiles').update(patch).eq('id', id).select().single()); },
@@ -643,6 +646,7 @@ function demoApi() {
   let authCb = () => {};
   const msgSubs = new Set();
   const taskSubs = new Set();
+  const reads = {};
   const comments = [
     { id: 'cm1', root_id: tasks[7].root_id, user_id: null, author_name: 'Academia Força', body: 'Achamos o vermelho muito claro, pode deixar mais escuro? E aumentar o logo.', from_client: true, kind: 'alteracao', created_at: iso(5 * 3600e3) },
     { id: 'cm2', root_id: tasks[7].root_id, user_id: 'u3', author_name: 'Lucas Lima', body: 'Fechado, ajusto ainda hoje.', from_client: false, kind: 'comentario', created_at: iso(4 * 3600e3) }
@@ -703,6 +707,15 @@ function demoApi() {
     subscribeTasks(cb) { taskSubs.add(cb); return () => taskSubs.delete(cb); },
     subscribeNotices(uid, cb) { window.__elvtNotice = cb; return () => { window.__elvtNotice = null; }; },
     async taskById(id) { return wait(tasks.find((k) => k.id === id) || null); },
+    async stageLog(rootId) {
+      const x = latest().find((k) => (k.root_id || k.id) === rootId); if (!x) return wait([]);
+      const h = new Date(Date.now() - 3 * 3600e3).toISOString();
+      return wait([{ from_stage: null, to_stage: 'a_fazer', user_id: x.created_by, via: 'equipe', created_at: h }, ...(x.stage !== 'a_fazer' ? [{ from_stage: 'a_fazer', to_stage: x.stage, user_id: x.assigned_to, via: x.stage === 'agendamento' ? 'cliente' : 'equipe', created_at: x.stage_at || h }] : [])]);
+    },
+    async unreadComments() {
+      const n = {}; comments.filter((c) => c.user_id !== me.id && !(reads[c.root_id] >= c.created_at)).forEach((c) => { n[c.root_id] = (n[c.root_id] || 0) + 1; }); return wait(n);
+    },
+    async markCommentsRead(rootId) { reads[rootId] = new Date().toISOString(); },
     async startTask(id, start = true) { const x = tasks.find((k) => k.id === id); Object.assign(x, { stage: start ? 'em_producao' : 'a_fazer', status: start ? 'incompleta' : 'nao_realizada', stage_at: new Date().toISOString() }); },
     async review(id, action, note = '', stage = null) {
       const x = tasks.find((k) => k.id === id);

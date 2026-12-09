@@ -95,6 +95,35 @@ function header(d) {
   </header>`;
 }
 
+// links para baixar o conteúdo aprovado (o mesmo link do Drive anexado na tarefa)
+function downloads(d) {
+  const files = (d?.files || []).filter((f) => !String(f.name || '').startsWith('Cliente – '));
+  const links = files.filter((f) => f.kind === 'link' && f.url);
+  const drive = links.filter((f) => /drive\.google|docs\.google/.test(f.url));
+  if (drive.length) return drive.map((f) => ({ name: f.name || 'Pasta do Drive', url: f.url, drive: true }));
+  if (links.length) return links.map((f) => ({ name: f.name || 'Link do conteúdo', url: f.url }));
+  return files.filter((f) => f.kind !== 'link' && f.path && f.path !== '#').map((f) => ({ name: f.name, url: publicUrl(f.path), file: true }));
+}
+const dlList = (list) => list.map((f) => `<a class="ap-file card" href="${esc(f.url)}" target="_blank" rel="noopener" ${f.file ? 'download' : ''}>
+    <span class="ap-file-ic">${f.file ? ICON.file : ICON.link}</span>
+    <span class="ap-file-n"><b>${esc(f.name)}</b><small>${f.drive ? 'Google Drive · toque para baixar' : f.file ? 'Arquivo · toque para baixar' : 'Link · toque para abrir'}</small></span>
+    ${ICON.arrow}</a>`).join('');
+function downloadPopup(d) {
+  const list = downloads(d);
+  if (!list.length) return;
+  const el = document.createElement('div');
+  el.className = 'ap-modal';
+  el.innerHTML = `<div class="ap-modal-box card rise" role="dialog" aria-modal="true" aria-labelledby="dl-h">
+    <span class="ap-done-ic ok">${ICON.check}</span>
+    <h2 id="dl-h">Baixe seu conteúdo</h2>
+    <p>Seu conteúdo foi aprovado. Use o link abaixo para fazer o download${list.length > 1 ? ' dos arquivos' : ''}.</p>
+    <div class="ap-dl">${dlList(list)}</div>
+    <button type="button" class="btn btn-ghost" data-x style="width:100%;margin-top:12px">Fechar</button></div>`;
+  document.body.appendChild(el);
+  el.onclick = (e) => { if (e.target === el || e.target.closest('[data-x]')) el.remove(); };
+  el.querySelector('a')?.focus();
+}
+
 function statusScreen(d, kind) {
   const msgs = {
     invalido: ['Link não encontrado', 'Confira se o endereço foi copiado inteiro, ou peça um novo link para a equipe Elevate.'],
@@ -111,7 +140,9 @@ function statusScreen(d, kind) {
       <span class="ap-done-ic ${good ? 'ok' : ''}">${good ? (kind === 'alteracao' || d?.decision === 'alteracao' ? ICON.edit : ICON.check) : ICON.clock}</span>
       <h2>${h}</h2><p>${p}</p>
       ${d?.title ? `<p class="ap-done-t">${esc(d.title)}</p>` : ''}
+      ${(kind === 'aprovado' || (kind === 'respondido' && d?.decision === 'aprovado')) && downloads(d).length ? `<div class="ap-dl" style="margin-top:18px;text-align:left"><small class="muted">Download do conteúdo</small>${dlList(downloads(d))}</div>` : ''}
     </main>`;
+  if (kind === 'aprovado') downloadPopup(d);
 }
 
 function mediaHtml(files) {

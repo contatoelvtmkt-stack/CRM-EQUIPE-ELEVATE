@@ -53,10 +53,15 @@ function saveTab() { try { localStorage.setItem(TAB_KEY, state.tab); } catch { /
 let ntUnsub = null;
 function startNotices() {
   if (ntUnsub || !api.subscribeNotices) return;
-  ntUnsub = api.subscribeNotices(state.me.id, (n) => taskPopup(n));
+  ntUnsub = api.subscribeNotices(state.me.id, (n) => {
+    // conversa já aberta na tela: não precisa de aviso
+    if (n?.stage === 'conversa' && document.querySelector(`#sheet-root .ts-pane[data-pane="conversa"][data-root="${n.root_id}"]:not([hidden])`)) return;
+    if (n?.stage === 'conversa' && n.root_id) { state.unread = { ...(state.unread || {}), [n.root_id]: (state.unread?.[n.root_id] || 0) + 1 }; window.dispatchEvent(new CustomEvent('elvt:unread')); }
+    taskPopup(n);
+  });
 }
-async function openTask(id) {
-  try { const t = await api.taskById(id); if (t) taskSheet(t); else toast('Essa tarefa não está mais disponível.'); }
+async function openTask(id, tab) {
+  try { const t = await api.taskById(id); if (t) taskSheet(t, undefined, { tab }); else toast('Essa tarefa não está mais disponível.'); }
   catch (e) { toast(e.message); }
 }
 function taskPopup(n) {
@@ -65,7 +70,7 @@ function taskPopup(n) {
   if (!box) { box = document.createElement('div'); box.className = 'tn-stack'; document.body.appendChild(box); }
   const el = document.createElement('div');
   el.className = 'tn-pop card rise';
-  el.innerHTML = `<b></b><p></p><div class="two">${n.task_id ? `<button class="btn btn-red btn-sm" data-n="open">Abrir tarefa ${I.arrow}</button>` : n.stage === 'estrela' ? `<button class="btn btn-red btn-sm" data-n="rank">Ver ranking ${I.arrow}</button>` : ''}<button class="btn btn-ghost btn-sm" data-n="x">Fechar</button></div>`;
+  el.innerHTML = `<b></b><p></p><div class="two">${n.task_id ? `<button class="btn btn-red btn-sm" data-n="open">${n.stage === 'conversa' ? 'Abrir conversa' : 'Abrir tarefa'} ${I.arrow}</button>` : n.stage === 'estrela' ? `<button class="btn btn-red btn-sm" data-n="rank">Ver ranking ${I.arrow}</button>` : ''}<button class="btn btn-ghost btn-sm" data-n="x">Fechar</button></div>`;
   el.querySelector('b').textContent = n.title || 'Tarefa mudou de etapa';
   el.querySelector('p').textContent = n.body || '';
   box.prepend(el);
@@ -75,7 +80,7 @@ function taskPopup(n) {
   el.onclick = (ev) => {
     const b = ev.target.closest('[data-n]'); if (!b) return;
     el.remove();
-    if (b.dataset.n === 'open' && n.task_id) openTask(n.task_id);
+    if (b.dataset.n === 'open' && n.task_id) openTask(n.task_id, n.stage === 'conversa' ? 'conversa' : undefined);
     if (b.dataset.n === 'rank') { state.tab = 'ranking'; render(); }
     if (n.stage === 'estrela') api.me().then((m) => { state.me = m; }).catch(() => {});
   };
@@ -101,10 +106,10 @@ function startRealtime() {
 async function enter() {
   try { state.me = await api.me(); } catch (e) { renderLogin(e.message); return; }
   if (state.me.role === 'pendente' || state.me.active === false) { renderWaiting(); return; }
-  await api.rollover().catch(() => {});
-  [state.me, state.people, state.clients, state.settings] = await Promise.all([api.me(), api.profiles(), api.clients().catch(() => []), api.settings().catch(() => ({}))]);
+  // tudo em paralelo: virada do dia, equipe, clientes, configurações e Google
+  const [, people, clients, settings] = await Promise.all([api.rollover().catch(() => {}), api.profiles(), api.clients().catch(() => []), api.settings().catch(() => ({})), google.load()]);
+  [state.people, state.clients, state.settings] = [people, clients, settings];
   applyCustomRoles(state.settings);
-  await google.load();
   state.tab = new URLSearchParams(location.search).get('tab') || readTab() || 'visao';
   render();
   const jq = new URLSearchParams(location.search).get('jer');
@@ -113,7 +118,7 @@ async function enter() {
   startRealtime();
   startNotices();
   const tq = new URLSearchParams(location.search).get('task');
-  if (tq) { const qs = new URLSearchParams(location.search); qs.delete('task'); history.replaceState(null, '', `${location.pathname}${qs.toString() ? '?' + qs : ''}${location.hash}`); setTimeout(() => openTask(tq), 900); }
+  if (tq) { const qs = new URLSearchParams(location.search); const tt = qs.get('ttab') || undefined; qs.delete('task'); qs.delete('ttab'); history.replaceState(null, '', `${location.pathname}${qs.toString() ? '?' + qs : ''}${location.hash}`); setTimeout(() => openTask(tq, tt), 900); }
   // saldo baixo nas contas de anúncios (admin e gestor de tráfego)
   if (isAdsTeam()) loadLowBalances().then(() => { updateBadges(); if (feature('alerta_saldo')) lowBalancePopup((tab) => { state.tab = tab; render(); }); });
 }
@@ -469,7 +474,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
   if (e.data?.type === 'jeremias' && state.me && feature('lembrete_jeremias') !== false) showJeremias({ slot: e.data.slot, body: e.data.body, force: e.data.open });
   if (e.data?.type === 'reuniao' && state.me) meetingPopup(e.data);
   if (e.data?.type === 'goto' && state.me) { state.tab = e.data.tab; render(); }
-  if (e.data?.type === 'tarefa' && state.me && e.data.task) openTask(e.data.task);
+  if (e.data?.type === 'tarefa' && state.me && e.data.task) openTask(e.data.task, e.data.stage === 'conversa' ? 'conversa' : undefined);
 });
 
 // aviso de reunião com o CRM aberto: pop-up com som e botão para entrar
